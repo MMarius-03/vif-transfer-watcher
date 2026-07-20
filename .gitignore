@@ -1,0 +1,30 @@
+# Build and package output
+*.exe
+*.test
+*.out
+*.zip
+/build/
+/dist/
+/release/
+/tmp/
+
+# Runtime data
+/fisiere de intrare/
+/raport final/
+/processed/
+/errors/
+/logs/
+*.log
+*.tmp
+
+# Local business fixtures and reference documents
+/fisiere de test/
+/tip fisier final dorit/
+/SPEC_vif_transfer_watcher.md
+
+# Editors and operating system
+.idea/
+.vscode/
+.claude/
+Thumbs.db
+.DS_Store

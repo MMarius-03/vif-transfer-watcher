@@ -1,0 +1,15 @@
+{
+  "input_folder": "fisiere de intrare",
+  "output_folder": "raport final",
+  "processed_folder": "processed",
+  "error_folder": "errors",
+  "log_folder": "logs",
+  "poll_interval_sec": 10,
+  "file_stable_sec": 5,
+  "transfer_wait_minutes": 30,
+  "max_pdf_size_mb": 200,
+  "pdf_parse_timeout_sec": 90,
+  "cleanup_previous_run": true,
+  "transfer_pattern": "*.pdf",
+  "trasabilitate_pattern": "*.pdf"
+}
