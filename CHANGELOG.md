@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.2.0 - 2026-07-22
+
+- Pastreaza trasabilitatea comuna intre rularile `SC1->SC2` si `SC1->SC3`.
+- Arhiveaza trasabilitatea numai dupa finalizarea ambelor transferuri cerute.
+- Persista progresul si recupereaza mutarea dupa o inchidere neasteptata.
+- Curata backup-ul precedent o singura data pentru fiecare trasabilitate noua.
+
 ## 1.1.0 - 2026-07-20
 
 - Pastreaza numai sursele ultimei rulari reusite.

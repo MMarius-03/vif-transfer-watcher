@@ -151,6 +151,10 @@ func (w *Watcher) processAvailable(opts ProcessOptions) ([]string, error) {
 	}
 
 	if len(transfers) == 0 {
+		if opts.MoveFiles {
+			archiveErr := w.archiveCompletedTrasas(trasas)
+			return nil, errors.Join(append(scanErrors, archiveErr)...)
+		}
 		return nil, errors.Join(scanErrors...)
 	}
 	if len(trasas) == 0 {
@@ -227,11 +231,20 @@ func (w *Watcher) processFiles(transfers, trasas []string, moveFiles bool) ([]st
 		trasaReports = append(trasaReports, report)
 	}
 	mergedTrasa := parser.MergeTrasabilitate(trasaReports...)
+	var trasaStates []trasaStateRef
+	if moveFiles {
+		loadedStates, err := loadTrasaStates(trasas, w.cfg.ProcessedFolder)
+		if err != nil {
+			return nil, fmt.Errorf("nu pot incarca starea trasabilitatii: %w", err)
+		}
+		trasaStates = loadedStates
+	}
 
 	gen := reporter.New()
 	var outputs []string
 	var processErrors []error
 	var successfulTransfers []string
+	var successfulTransferTypes []string
 	retryNeeded := false
 	for _, transferPath := range transfers {
 		before, err := readFileVersion(transferPath)
@@ -303,11 +316,12 @@ func (w *Watcher) processFiles(transfers, trasas []string, moveFiles bool) ([]st
 		w.log.Infof("PDF disponibil: %s", outPath)
 		if moveFiles {
 			successfulTransfers = append(successfulTransfers, transferPath)
+			successfulTransferTypes = append(successfulTransferTypes, transfer.TipCod)
 		}
 	}
 
 	if moveFiles && !retryNeeded {
-		if w.cfg.CleanupPreviousRun && len(successfulTransfers) > 0 {
+		if w.cfg.CleanupPreviousRun && len(successfulTransfers) > 0 && trasaStatesNeedCleanup(trasaStates) {
 			removed, err := cleanupProcessedPDFs(w.cfg.ProcessedFolder)
 			if err != nil {
 				wrapped := fmt.Errorf("curatarea rularii precedente a esuat: %w", err)
@@ -317,19 +331,23 @@ func (w *Watcher) processFiles(transfers, trasas []string, moveFiles bool) ([]st
 			} else if removed > 0 {
 				w.log.Infof("Rularea precedenta curatata: %d fisiere sursa sterse din processed", removed)
 			}
+			if !retryNeeded {
+				if err := markTrasaCleanupDone(trasaStates); err != nil {
+					wrapped := fmt.Errorf("nu pot salva curatarea lotului de trasabilitate: %w", err)
+					w.log.Errorf("%v", wrapped)
+					processErrors = append(processErrors, wrapped)
+					retryNeeded = true
+				}
+			}
 		}
 	}
 
-	// Archive traceability first. If a later transfer move is interrupted, its
-	// persistent receipt lets the next scan finish without requiring trasa again.
-	if moveFiles && !retryNeeded {
-		for _, path := range trasas {
-			if err := moveUnique(path, w.cfg.ProcessedFolder); err != nil {
-				wrapped := fmt.Errorf("nu pot muta trasabilitatea in processed: %w", err)
-				w.log.Errorf("%v", wrapped)
-				processErrors = append(processErrors, wrapped)
-				retryNeeded = true
-			}
+	if moveFiles && !retryNeeded && len(successfulTransfers) > 0 {
+		if err := markTrasaTransferTypes(trasaStates, successfulTransferTypes); err != nil {
+			wrapped := fmt.Errorf("nu pot salva transferurile finalizate pentru trasabilitate: %w", err)
+			w.log.Errorf("%v", wrapped)
+			processErrors = append(processErrors, wrapped)
+			retryNeeded = true
 		}
 	}
 
@@ -343,11 +361,47 @@ func (w *Watcher) processFiles(transfers, trasas []string, moveFiles bool) ([]st
 			}
 		}
 	}
+
+	if moveFiles && !retryNeeded {
+		if trasaStatesComplete(trasaStates, w.cfg.RequiredTransferTypes) {
+			for _, path := range trasas {
+				if err := moveUnique(path, w.cfg.ProcessedFolder); err != nil {
+					wrapped := fmt.Errorf("nu pot muta trasabilitatea in processed: %w", err)
+					w.log.Errorf("%v", wrapped)
+					processErrors = append(processErrors, wrapped)
+					retryNeeded = true
+				}
+			}
+		} else if len(successfulTransfers) > 0 {
+			pending := pendingTransferTypes(trasaStates, w.cfg.RequiredTransferTypes)
+			w.log.Infof("Trasabilitatea ramane in input; astept transferurile: %s", strings.Join(pending, ", "))
+		}
+	}
 	if len(processErrors) > 0 {
 		return outputs, errors.Join(processErrors...)
 	}
 	w.log.Infof("Procesare finalizata in %.1fs", time.Since(start).Seconds())
 	return outputs, nil
+}
+
+func (w *Watcher) archiveCompletedTrasas(trasas []string) error {
+	var errs []error
+	for _, path := range trasas {
+		states, err := loadTrasaStates([]string{path}, w.cfg.ProcessedFolder)
+		if err != nil {
+			errs = append(errs, fmt.Errorf("nu pot incarca starea trasabilitatii %s: %w", path, err))
+			continue
+		}
+		if !trasaStatesComplete(states, w.cfg.RequiredTransferTypes) {
+			continue
+		}
+		if err := moveUnique(path, w.cfg.ProcessedFolder); err != nil {
+			errs = append(errs, fmt.Errorf("nu pot recupera arhivarea trasabilitatii %s: %w", path, err))
+			continue
+		}
+		w.log.Infof("Trasabilitate arhivata dupa reluarea programului: %s", filepath.Base(path))
+	}
+	return errors.Join(errs...)
 }
 
 func (w *Watcher) handleTransfersWithoutTrasabilitate(transfers []string, moveFiles bool) error {

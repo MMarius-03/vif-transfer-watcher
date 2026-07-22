@@ -10,6 +10,7 @@
   "max_pdf_size_mb": 200,
   "pdf_parse_timeout_sec": 90,
   "cleanup_previous_run": true,
+  "required_transfer_types": ["TR1_2", "TR1_3"],
   "transfer_pattern": "*.pdf",
   "trasabilitate_pattern": "*.pdf"
 }

@@ -52,3 +52,25 @@ func TestLoadAcceptsUTF8BOM(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+func TestLoadUsesBothRequiredTransferTypesByDefault(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "config.json")
+	if err := os.WriteFile(path, []byte(`{"input_folder":"intrare"}`), 0644); err != nil {
+		t.Fatal(err)
+	}
+	cfg, _, err := Load(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(cfg.RequiredTransferTypes) != 2 || cfg.RequiredTransferTypes[0] != "TR1_2" || cfg.RequiredTransferTypes[1] != "TR1_3" {
+		t.Fatalf("RequiredTransferTypes = %v", cfg.RequiredTransferTypes)
+	}
+}
+
+func TestValidateRejectsDuplicateRequiredTransferTypes(t *testing.T) {
+	cfg := Defaults(t.TempDir())
+	cfg.RequiredTransferTypes = []string{"TR1_2", " tr1_2 "}
+	if err := cfg.Validate(); err == nil {
+		t.Fatal("Validate accepted duplicate required transfer types")
+	}
+}

@@ -12,36 +12,38 @@ import (
 )
 
 type Config struct {
-	InputFolder          string `json:"input_folder"`
-	OutputFolder         string `json:"output_folder"`
-	ProcessedFolder      string `json:"processed_folder"`
-	ErrorFolder          string `json:"error_folder"`
-	LogFolder            string `json:"log_folder"`
-	PollIntervalSec      int    `json:"poll_interval_sec"`
-	FileStableSec        int    `json:"file_stable_sec"`
-	TransferWaitMinutes  int    `json:"transfer_wait_minutes"`
-	MaxPDFSizeMB         int    `json:"max_pdf_size_mb"`
-	PDFParseTimeoutSec   int    `json:"pdf_parse_timeout_sec"`
-	CleanupPreviousRun   bool   `json:"cleanup_previous_run"`
-	TransferPattern      string `json:"transfer_pattern"`
-	TrasabilitatePattern string `json:"trasabilitate_pattern"`
+	InputFolder           string   `json:"input_folder"`
+	OutputFolder          string   `json:"output_folder"`
+	ProcessedFolder       string   `json:"processed_folder"`
+	ErrorFolder           string   `json:"error_folder"`
+	LogFolder             string   `json:"log_folder"`
+	PollIntervalSec       int      `json:"poll_interval_sec"`
+	FileStableSec         int      `json:"file_stable_sec"`
+	TransferWaitMinutes   int      `json:"transfer_wait_minutes"`
+	MaxPDFSizeMB          int      `json:"max_pdf_size_mb"`
+	PDFParseTimeoutSec    int      `json:"pdf_parse_timeout_sec"`
+	CleanupPreviousRun    bool     `json:"cleanup_previous_run"`
+	RequiredTransferTypes []string `json:"required_transfer_types"`
+	TransferPattern       string   `json:"transfer_pattern"`
+	TrasabilitatePattern  string   `json:"trasabilitate_pattern"`
 }
 
 func Defaults(baseDir string) Config {
 	return Config{
-		InputFolder:          filepath.Join(baseDir, "fisiere de intrare"),
-		OutputFolder:         filepath.Join(baseDir, "raport final"),
-		ProcessedFolder:      filepath.Join(baseDir, "processed"),
-		ErrorFolder:          filepath.Join(baseDir, "errors"),
-		LogFolder:            filepath.Join(baseDir, "logs"),
-		PollIntervalSec:      10,
-		FileStableSec:        5,
-		TransferWaitMinutes:  30,
-		MaxPDFSizeMB:         200,
-		PDFParseTimeoutSec:   90,
-		CleanupPreviousRun:   true,
-		TransferPattern:      "*.pdf",
-		TrasabilitatePattern: "*.pdf",
+		InputFolder:           filepath.Join(baseDir, "fisiere de intrare"),
+		OutputFolder:          filepath.Join(baseDir, "raport final"),
+		ProcessedFolder:       filepath.Join(baseDir, "processed"),
+		ErrorFolder:           filepath.Join(baseDir, "errors"),
+		LogFolder:             filepath.Join(baseDir, "logs"),
+		PollIntervalSec:       10,
+		FileStableSec:         5,
+		TransferWaitMinutes:   30,
+		MaxPDFSizeMB:          200,
+		PDFParseTimeoutSec:    90,
+		CleanupPreviousRun:    true,
+		RequiredTransferTypes: []string{"TR1_2", "TR1_3"},
+		TransferPattern:       "*.pdf",
+		TrasabilitatePattern:  "*.pdf",
 	}
 }
 
@@ -151,6 +153,9 @@ func (c *Config) applyDefaults(baseDir string) {
 	if c.PDFParseTimeoutSec <= 0 {
 		c.PDFParseTimeoutSec = def.PDFParseTimeoutSec
 	}
+	if len(c.RequiredTransferTypes) == 0 {
+		c.RequiredTransferTypes = append([]string(nil), def.RequiredTransferTypes...)
+	}
 	if c.TransferPattern == "" {
 		c.TransferPattern = def.TransferPattern
 	}
@@ -174,6 +179,17 @@ func (c Config) Validate() error {
 	}
 	if c.PDFParseTimeoutSec < 5 || c.PDFParseTimeoutSec > 3600 {
 		return fmt.Errorf("pdf_parse_timeout_sec trebuie sa fie intre 5 si 3600")
+	}
+	seenTypes := make(map[string]bool, len(c.RequiredTransferTypes))
+	for _, transferType := range c.RequiredTransferTypes {
+		transferType = strings.ToUpper(strings.TrimSpace(transferType))
+		if transferType == "" {
+			return fmt.Errorf("required_transfer_types contine o valoare goala")
+		}
+		if seenTypes[transferType] {
+			return fmt.Errorf("required_transfer_types contine duplicatul %s", transferType)
+		}
+		seenTypes[transferType] = true
 	}
 
 	paths := map[string]string{

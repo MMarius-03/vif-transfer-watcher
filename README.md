@@ -10,14 +10,16 @@ orei de executie nu face parte momentan din proiect.
 
 Exemplu:
 
-1. Prima rulare primeste transferul din ziua 3 si trasabilitatea pentru zilele
-   1-2-3.
-2. Raportul rezultat este validat, iar cele doua surse sunt mutate din
-   `fisiere de intrare` in `processed`.
-3. Urmatoarea rulare primeste transferul din ziua 4 si trasabilitatea 2-3-4.
-4. Numai dupa generarea reusita a noului raport, PDF-urile sursa ale rularii
-   precedente sunt sterse din `processed`.
-5. Sursele zilei 4 sunt mutate in `processed` si devin backup-ul curent.
+1. In `fisiere de intrare` se pune trasabilitatea comuna si primul transfer,
+   de exemplu `SC1->SC2`.
+2. Programul genereaza primul raport si muta numai transferul finalizat in
+   `processed`. Trasabilitatea ramane in intrare.
+3. La rularea urmatoare se pune transferul `SC1->SC3`. Programul refoloseste
+   aceeasi trasabilitate si genereaza al doilea raport.
+4. Dupa ce sunt finalizate ambele tipuri configurate, trasabilitatea este mutata
+   in `processed` impreuna cu transferurile.
+5. La prima procesare reusita cu o trasabilitate noua, sursele lotului precedent
+   sunt sterse din `processed`; starea interna si rapoartele finale raman.
 
 Astfel, folderul de intrare nu amesteca doua rulari, iar programul pastreaza o
 singura rulare de rezerva. Starea anti-duplicat din `processed\.vif-state` nu este
@@ -78,6 +80,7 @@ de folderul in care se afla configuratia.
 | `max_pdf_size_mb` | Limita unui PDF |
 | `pdf_parse_timeout_sec` | Timeout pentru extragerea textului |
 | `cleanup_previous_run` | Pastreaza numai sursele ultimei rulari reusite |
+| `required_transfer_types` | Transferurile care trebuie finalizate inainte de arhivarea trasabilitatii |
 
 ## Dezvoltare
 

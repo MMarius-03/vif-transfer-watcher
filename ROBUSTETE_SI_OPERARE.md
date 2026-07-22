@@ -29,6 +29,8 @@ Pentru diagnostic interactiv:
 - Raportul final este scris temporar, redeschis si verificat, apoi publicat atomic.
 - O amprenta SHA-256 si un bon persistent din `processed\.vif-state` impiedica
   regenerarea aceluiasi transfer dupa o cadere sau o copiere duplicata.
+- Trasabilitatea comuna ramane in intrare pana cand sunt finalizate toate
+  tipurile din `required_transfer_types` (implicit `TR1_2` si `TR1_3`).
 - Dupa o rulare noua reusita, sursele rularii precedente sunt sterse din
   `processed`, iar sursele noi devin singurul backup curent.
 - O eroare de disc, permisiuni sau folder output indisponibil nu muta intrarile;
@@ -52,6 +54,8 @@ Pentru diagnostic interactiv:
 | LOT lipsa in trasabilitate | Raport generat cu `LIPSA` si warning |
 | Transfer fara trasabilitate | Asteapta limita configurata, apoi merge in `errors` |
 | Trasabilitate fara transfer | Ramane disponibila pentru un transfer ulterior |
+| `SC1->SC2` si `SC1->SC3` sosesc in rulari separate | Primul transfer este arhivat, iar trasabilitatea ramane pentru al doilea |
+| Cadere dupa al doilea transfer, inainte de mutarea trasabilitatii | La repornire, starea persistenta finalizeaza arhivarea |
 | Doua servicii sau serviciu plus rulare manuala | A doua procesare omite ciclul |
 | Acelasi PDF este copiat din nou | Raportul valid existent este reutilizat |
 | Rulare ziua 3, apoi rulare ziua 4 | Sursele zilei 3 sunt sterse numai dupa validarea raportului zilei 4 |

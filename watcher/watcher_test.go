@@ -1,6 +1,7 @@
 package watcher
 
 import (
+	"bytes"
 	"os"
 	"path/filepath"
 	"testing"
@@ -11,8 +12,9 @@ import (
 )
 
 const (
-	transferFixture = "transfer 17-20 sc1--sc3 (fisier de transfer).pdf"
-	trasaFixture    = "nr abator si lot samcom 17-20(fisier de unde luam nr abator pentru lotul respectiv plus in caz de nevoie lot samcom).pdf"
+	transferSC2Fixture = "transfer 17-20 sc1--sc2 (fisier de transfer).pdf"
+	transferSC3Fixture = "transfer 17-20 sc1--sc3 (fisier de transfer).pdf"
+	trasaFixture       = "nr abator si lot samcom 17-20(fisier de unde luam nr abator pentru lotul respectiv plus in caz de nevoie lot samcom).pdf"
 )
 
 func TestProcessingLockRejectsSecondProcessor(t *testing.T) {
@@ -95,7 +97,7 @@ func TestFutureTimestampDoesNotBlockOnce(t *testing.T) {
 func TestSuccessfulProcessingIsIdempotent(t *testing.T) {
 	cfg := testConfig(t)
 	w := New(cfg, logger.New(""))
-	transfer := copyFixture(t, transferFixture, cfg.InputFolder)
+	transfer := copyFixture(t, transferSC3Fixture, cfg.InputFolder)
 	trasa := copyFixture(t, trasaFixture, cfg.InputFolder)
 
 	outputs, err := w.ProcessFiles([]string{transfer}, []string{trasa}, true)
@@ -110,7 +112,7 @@ func TestSuccessfulProcessingIsIdempotent(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	transfer = copyFixture(t, transferFixture, cfg.InputFolder)
+	transfer = copyFixture(t, transferSC3Fixture, cfg.InputFolder)
 	trasa = copyFixture(t, trasaFixture, cfg.InputFolder)
 	outputs, err = w.ProcessFiles([]string{transfer}, []string{trasa}, true)
 	if err != nil {
@@ -131,23 +133,52 @@ func TestSuccessfulProcessingIsIdempotent(t *testing.T) {
 	}
 }
 
+func TestTraceabilityWaitsForBothTransferTypes(t *testing.T) {
+	cfg := testConfig(t)
+	w := New(cfg, logger.New(""))
+	trasa := copyFixture(t, trasaFixture, cfg.InputFolder)
+	transferSC2 := copyFixture(t, transferSC2Fixture, cfg.InputFolder)
+
+	if _, err := w.ProcessFiles([]string{transferSC2}, []string{trasa}, true); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(trasa); err != nil {
+		t.Fatalf("traceability was removed after only SC1->SC2: %v", err)
+	}
+	if _, err := os.Stat(transferSC2); !os.IsNotExist(err) {
+		t.Fatalf("completed SC1->SC2 transfer remained in input: %v", err)
+	}
+	assertProcessedPDFs(t, cfg.ProcessedFolder, transferSC2Fixture)
+
+	transferSC3 := copyFixture(t, transferSC3Fixture, cfg.InputFolder)
+	if _, err := w.ProcessFiles([]string{transferSC3}, []string{trasa}, true); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(trasa); !os.IsNotExist(err) {
+		t.Fatalf("traceability remained in input after both transfers: %v", err)
+	}
+	assertProcessedPDFs(t, cfg.ProcessedFolder, transferSC2Fixture, transferSC3Fixture, trasaFixture)
+}
+
 func TestNextSuccessfulRunReplacesPreviousSourceBackup(t *testing.T) {
 	cfg := testConfig(t)
 	w := New(cfg, logger.New(""))
 
-	day3Transfer := copyFixtureAs(t, transferFixture, "ziua-3-transfer.pdf", cfg.InputFolder)
+	day3TransferSC2 := copyFixtureAs(t, transferSC2Fixture, "ziua-3-transfer-sc1-sc2.pdf", cfg.InputFolder)
+	day3TransferSC3 := copyFixtureAs(t, transferSC3Fixture, "ziua-3-transfer-sc1-sc3.pdf", cfg.InputFolder)
 	day123Trasa := copyFixtureAs(t, trasaFixture, "ziua-1-2-3-trasabilitate.pdf", cfg.InputFolder)
-	if _, err := w.ProcessFiles([]string{day3Transfer}, []string{day123Trasa}, true); err != nil {
+	if _, err := w.ProcessFiles([]string{day3TransferSC2, day3TransferSC3}, []string{day123Trasa}, true); err != nil {
 		t.Fatal(err)
 	}
-	assertProcessedPDFs(t, cfg.ProcessedFolder, "ziua-1-2-3-trasabilitate.pdf", "ziua-3-transfer.pdf")
+	assertProcessedPDFs(t, cfg.ProcessedFolder, "ziua-1-2-3-trasabilitate.pdf", "ziua-3-transfer-sc1-sc2.pdf", "ziua-3-transfer-sc1-sc3.pdf")
 
-	day4Transfer := copyFixtureAs(t, transferFixture, "ziua-4-transfer.pdf", cfg.InputFolder)
-	day234Trasa := copyFixtureAs(t, trasaFixture, "ziua-2-3-4-trasabilitate.pdf", cfg.InputFolder)
-	if _, err := w.ProcessFiles([]string{day4Transfer}, []string{day234Trasa}, true); err != nil {
+	day4TransferSC2 := copyFixtureAs(t, transferSC2Fixture, "ziua-4-transfer-sc1-sc2.pdf", cfg.InputFolder)
+	day4TransferSC3 := copyFixtureAs(t, transferSC3Fixture, "ziua-4-transfer-sc1-sc3.pdf", cfg.InputFolder)
+	day234Trasa := copyModifiedFixtureAs(t, trasaFixture, "ziua-2-3-4-trasabilitate.pdf", cfg.InputFolder)
+	if _, err := w.ProcessFiles([]string{day4TransferSC2, day4TransferSC3}, []string{day234Trasa}, true); err != nil {
 		t.Fatal(err)
 	}
-	assertProcessedPDFs(t, cfg.ProcessedFolder, "ziua-2-3-4-trasabilitate.pdf", "ziua-4-transfer.pdf")
+	assertProcessedPDFs(t, cfg.ProcessedFolder, "ziua-2-3-4-trasabilitate.pdf", "ziua-4-transfer-sc1-sc2.pdf", "ziua-4-transfer-sc1-sc3.pdf")
 	if _, err := os.Stat(filepath.Join(cfg.ProcessedFolder, ".vif-state")); err != nil {
 		t.Fatalf("persistent duplicate state was removed: %v", err)
 	}
@@ -156,13 +187,16 @@ func TestNextSuccessfulRunReplacesPreviousSourceBackup(t *testing.T) {
 func TestCompletedTransferIsRecoveredWithoutTrasabilitate(t *testing.T) {
 	cfg := testConfig(t)
 	w := New(cfg, logger.New(""))
-	transfer := copyFixture(t, transferFixture, cfg.InputFolder)
+	transfer := copyFixture(t, transferSC3Fixture, cfg.InputFolder)
 	trasa := copyFixture(t, trasaFixture, cfg.InputFolder)
 	if _, err := w.ProcessFiles([]string{transfer}, []string{trasa}, true); err != nil {
 		t.Fatal(err)
 	}
 
-	remaining := copyFixtureAs(t, transferFixture, "transfer-ramas-dupa-intrerupere.pdf", cfg.InputFolder)
+	if err := os.Remove(trasa); err != nil {
+		t.Fatal(err)
+	}
+	remaining := copyFixtureAs(t, transferSC3Fixture, "transfer-ramas-dupa-intrerupere.pdf", cfg.InputFolder)
 	if _, err := w.ProcessAvailable(ProcessOptions{MoveFiles: true, IgnoreStability: true}); err != nil {
 		t.Fatal(err)
 	}
@@ -174,6 +208,25 @@ func TestCompletedTransferIsRecoveredWithoutTrasabilitate(t *testing.T) {
 	}
 }
 
+func TestCompletedTraceabilityIsArchivedAfterRestart(t *testing.T) {
+	cfg := testConfig(t)
+	w := New(cfg, logger.New(""))
+	trasa := copyFixture(t, trasaFixture, cfg.InputFolder)
+	transferSC2 := copyFixture(t, transferSC2Fixture, cfg.InputFolder)
+	transferSC3 := copyFixture(t, transferSC3Fixture, cfg.InputFolder)
+	if _, err := w.ProcessFiles([]string{transferSC2, transferSC3}, []string{trasa}, true); err != nil {
+		t.Fatal(err)
+	}
+
+	leftBehind := copyFixture(t, trasaFixture, cfg.InputFolder)
+	if _, err := New(cfg, logger.New("")).ProcessAvailable(ProcessOptions{MoveFiles: true, IgnoreStability: true}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(leftBehind); !os.IsNotExist(err) {
+		t.Fatalf("completed traceability remained after restart: %v", err)
+	}
+}
+
 func TestOutputFailurePreservesInputs(t *testing.T) {
 	cfg := testConfig(t)
 	badOutput := filepath.Join(filepath.Dir(cfg.OutputFolder), "output-is-a-file")
@@ -181,7 +234,7 @@ func TestOutputFailurePreservesInputs(t *testing.T) {
 		t.Fatal(err)
 	}
 	cfg.OutputFolder = badOutput
-	transfer := copyFixture(t, transferFixture, cfg.InputFolder)
+	transfer := copyFixture(t, transferSC3Fixture, cfg.InputFolder)
 	trasa := copyFixture(t, trasaFixture, cfg.InputFolder)
 	if _, err := New(cfg, logger.New("")).ProcessFiles([]string{transfer}, []string{trasa}, true); err == nil {
 		t.Fatal("processing unexpectedly succeeded with output path occupied by a file")
@@ -223,6 +276,27 @@ func copyFixtureAs(t *testing.T, fixtureName, destName, destDir string) string {
 	}
 	dest := filepath.Join(destDir, destName)
 	if err := os.WriteFile(dest, raw, 0644); err != nil {
+		t.Fatal(err)
+	}
+	return dest
+}
+
+func copyModifiedFixtureAs(t *testing.T, fixtureName, destName, destDir string) string {
+	t.Helper()
+	dest := copyFixtureAs(t, fixtureName, destName, destDir)
+	raw, err := os.ReadFile(dest)
+	if err != nil {
+		t.Fatal(err)
+	}
+	eof := bytes.LastIndex(raw, []byte("%%EOF"))
+	if eof < 0 {
+		t.Fatal("fixture has no PDF EOF marker")
+	}
+	modified := make([]byte, 0, len(raw)+24)
+	modified = append(modified, raw[:eof]...)
+	modified = append(modified, []byte("% distinct test batch\n")...)
+	modified = append(modified, raw[eof:]...)
+	if err := os.WriteFile(dest, modified, 0644); err != nil {
 		t.Fatal(err)
 	}
 	return dest
