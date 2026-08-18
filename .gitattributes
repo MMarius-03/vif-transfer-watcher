@@ -1,0 +1,2 @@
+# Distribution artifacts are binary and must not be line-normalized by Git.
+release/** -text

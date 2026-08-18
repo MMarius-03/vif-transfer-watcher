@@ -2,8 +2,8 @@
 
 ## Rulare recomandata
 
-Pentru productie, programul trebuie instalat ca Windows Service. Inchiderea unei
-ferestre, `Alt+F4` sau delogarea utilizatorului nu opresc serviciul.
+Pentru productie, programul se instaleaza ca Windows Service din PowerShell
+deschis ca Administrator:
 
 ```powershell
 .\vif_watcher.exe install
@@ -17,72 +17,74 @@ Pentru diagnostic interactiv:
 .\vif_watcher.exe run
 ```
 
-## Garantii importante
+## Garantii
 
-- O singura instanta poate procesa acelasi folder de intrare.
-- In modul serviciu, un PDF trebuie observat nemodificat cel putin perioada
-  `file_stable_sec` si trebuie sa contina semnatura `%PDF-` si marcajul `%%EOF`.
-- Fisierul este verificat din nou dupa parsare; daca s-a modificat intre timp,
-  procesarea se amana fara mutarea lui.
-- Numarul de linii extras trebuie sa coincida cu numarul declarat de raportul VIF,
-  atunci cand acesta este disponibil.
-- Raportul final este scris temporar, redeschis si verificat, apoi publicat atomic.
-- O amprenta SHA-256 si un bon persistent din `processed\.vif-state` impiedica
-  regenerarea aceluiasi transfer dupa o cadere sau o copiere duplicata.
-- Trasabilitatea comuna ramane in intrare pana cand sunt finalizate toate
-  tipurile din `required_transfer_types` (implicit `TR1_2` si `TR1_3`).
-- Dupa o rulare noua reusita, sursele rularii precedente sunt sterse din
-  `processed`, iar sursele noi devin singurul backup curent.
-- O eroare de disc, permisiuni sau folder output indisponibil nu muta intrarile;
-  acestea raman pentru reincercare.
+- O singura instanta poate procesa acelasi set de foldere.
+- In modul serviciu, un PDF trebuie sa ramana nemodificat cel putin
+  `file_stable_sec` si sa contina `%PDF-` plus `%%EOF`.
+- Fisierul este verificat din nou dupa parsare; o modificare in timpul citirii
+  anuleaza ciclul.
+- Codul raportului trebuie sa corespunda folderului: `MVTRMUL1`, `RAPTRAS2` sau
+  `STVACTAA` sau `VITA3`.
+- Numarul de linii extras este comparat cu numarul declarat de VIF, cand acesta
+  exista.
+- Fiecare PDF final este scris temporar, redeschis, validat si apoi publicat
+  atomic.
+- Match-ul de pret este exact pe LOT. Pretul zero este valid; lipsa LOT-ului din
+  catalogul STVACTAA/VITA3 este marcata separat.
+- Amprentele SHA-256 si bonurile din `processed\.vif-state` previn generarea
+  duplicata dupa repornire.
+- `RAPTRAS2` si toate rapoartele de pret raman in intrare dupa raportul
+  Trasabilitate + pret.
+- Nicio sursa nu este mutata pana cand sunt gata raportul de pret si toate
+  transferurile din `required_transfer_types`.
+- Inainte de eliminarea unei surse, copia din `processed` este verificata prin
+  SHA-256. O arhivare intrerupta este reluata la pornirea urmatoare.
+- Arhivele rularilor precedente nu sunt sterse automat.
+- Logurile proprii mai vechi de 90 de zile sunt rotite automat.
 
-## Scenarii acoperite
+## Scenarii
 
 | Scenariu | Comportament |
 |---|---|
 | PDF in curs de copiere | Asteapta pana cand dimensiunea si data nu se mai schimba |
-| Copie cu data veche pastrata | Observarea in doua cicluri impiedica procesarea prematura |
-| Data fisierului este in viitor | Nu ramane blocat definitiv din cauza ceasului |
-| PDF gol, trunchiat sau fara `%%EOF` | Mutat in `errors`, cu motiv in log |
-| PDF prea mare | Refuzat conform `max_pdf_size_mb` |
-| PDF parolat, scanat fara text sau corupt intern | Refuzat si mutat in `errors` |
-| Extragerea PDF se blocheaza | Oprita dupa `pdf_parse_timeout_sec` |
-| Fisierul se schimba in timpul parsarii | Lasat in intrare si reincercat |
-| Format VIF schimbat si sunt extrase prea putine linii | Raportul este refuzat |
-| Totaluri interne inconsistente | Raportul este refuzat |
-| LOT cu doua numere de abatorizare diferite | Corelarea este oprita ca ambigua |
-| LOT lipsa in trasabilitate | Raport generat cu `LIPSA` si warning |
-| Transfer fara trasabilitate | Asteapta limita configurata, apoi merge in `errors` |
-| Trasabilitate fara transfer | Ramane disponibila pentru un transfer ulterior |
-| `SC1->SC2` si `SC1->SC3` sosesc in rulari separate | Primul transfer este arhivat, iar trasabilitatea ramane pentru al doilea |
-| Cadere dupa al doilea transfer, inainte de mutarea trasabilitatii | La repornire, starea persistenta finalizeaza arhivarea |
-| Doua servicii sau serviciu plus rulare manuala | A doua procesare omite ciclul |
+| PDF gol, trunchiat sau fara `%%EOF` | Ramane in folder; motivul apare in log |
+| PDF prea mare | Refuzat conform `max_pdf_size_mb`; ramane in folder |
+| PDF parolat, scanat sau corupt | Refuzat; ramane in folder |
+| Fisier in folderul gresit | Refuzat dupa codul raportului; ramane pe loc |
+| Lipseste `RAPTRAS2` sau orice raport de pret | Programul asteapta, fara sa mute fisiere |
+| Exista mai multe `RAPTRAS2` | Set ambiguu; nu proceseaza nimic |
+| Exista mai multe rapoarte de pret | Sunt combinate; orice pret conflictual pe acelasi LOT refuza setul |
+| Exista numai trasabilitate + pret | Genereaza raportul continuu; sursele raman |
+| Soseste numai primul tip de transfer | Genereaza raportul lui; toate sursele raman |
+| Sosesc toate tipurile configurate | Genereaza rapoartele si arhiveaza intregul set |
+| LOT de transfer fara trasabilitate | Randul ramane si este marcat `LIPSA TRASA` |
+| LOT de transfer fara pret | Randul ramane si este marcat `FARA PRET` |
+| LOT din trasabilitate fara pret | Nu intra in raportul continuu de pret |
+| Niciun LOT comun intre trasabilitate si pret | Raportul de pret este refuzat |
+| Doua preturi diferite pentru acelasi LOT | Setul este refuzat ca ambiguu |
+| VITA3 contine LOT-uri vechi de 6 cifre | Sunt validate la extractie, dar nu intra in match-ul VIF de 8 cifre |
+| Intervalul VITA3 se termina dupa ultima linie cu pret | Data raportului este ultima `Data de introd` efectiva |
 | Acelasi PDF este copiat din nou | Raportul valid existent este reutilizat |
-| Rulare ziua 3, apoi rulare ziua 4 | Sursele zilei 3 sunt sterse numai dupa validarea raportului zilei 4 |
-| Cadere inainte de generare | La repornire se reia iesirea rezervata |
-| Cadere in timpul scrierii PDF | Fisierul temporar nu devine raport final |
-| Cadere dupa PDF, inainte de mutarea intrarii | Bonul persistent previne duplicarea |
-| `Alt+F4` in mod interactiv | Iesirea ramane fie absenta, fie completa; intrarea poate fi reluata |
-| Lipsa spatiu pe disc | Generarea esueaza, intrarile raman in loc |
-| Output fara permisiuni | Generarea esueaza, intrarile raman in loc |
-| Raport cu acelasi nume deja existent | Este ales un nume unic; nu se suprascrie |
-| Antivirusul blocheaza temporar redenumirea | Publicarea este reincercata scurt |
-| Foldere pe volume diferite | Mutarea foloseste copiere verificata si stergerea sursei |
-| Coliziune de nume in `processed` sau `errors` | Este generat un nume unic |
-| Camp scris gresit in `config.json` | Pornirea esueaza explicit, fara valori ignorate tacit |
-| Doua destinatii configurate identic | Configuratia este refuzata |
-| `config.json` salvat de Notepad cu UTF-8 BOM | Este acceptat |
-| Panica neasteptata intr-un ciclu | Este logata; serviciul continua la ciclul urmator |
+| Cadere in timpul scrierii PDF | Fisierul temporar nu este publicat |
+| Cadere dupa un raport partial al setului | Starea persistenta continua de la etapa valida |
+| Cadere in timpul arhivarii | Copiile verificate sunt pastrate si eliminarea surselor este reluata |
+| Lipsa spatiu sau output fara permisiuni | Generarea esueaza; intrarile raman |
+| Coliziune de nume in output sau `processed` | Este ales un nume unic |
+| Camp gresit in `config.json` | Pornirea esueaza explicit |
+| Doua foldere configurate identic | Configuratia este refuzata |
+| UTF-8 BOM in `config.json` | Configuratia este acceptata |
 
 ## Recuperare
 
 1. Verifica ultimul fisier din `logs`.
-2. Pentru o problema de continut, corecteaza sau reexporta PDF-ul din `errors` si
-   pune copia corecta inapoi in `fisiere de intrare`.
-3. Pentru o problema de disc, retea sau permisiuni, remediaza infrastructura;
-   fisierele ramase in intrare vor fi reincercate automat.
-4. Nu sterge manual `processed\.vif-state` decat daca doresti intentionat
-   reprocesarea unor duplicate deja finalizate.
+2. Corecteaza sau reexporta PDF-ul indicat de eroare. Fisierul original se afla
+   inca in folderul sau de intrare.
+3. Pastreaza exact un `RAPTRAS2`. In folderul de pret pot exista toate partile
+   STVACTAA/VITA3 necesare catalogului.
+4. Pentru probleme de disc sau permisiuni, remediaza infrastructura; fisierele
+   vor fi reincercate automat.
+5. Nu sterge `processed\.vif-state` decat daca doresti intentionat
+   reprocesarea unui set deja finalizat.
 
-PDF-urile imagine fara strat de text si PDF-urile protejate cu parola nu sunt
-convertite prin OCR; ele sunt tratate ca intrari invalide.
+PDF-urile fara strat de text nu sunt convertite prin OCR.

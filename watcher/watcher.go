@@ -45,7 +45,7 @@ func (w *Watcher) Run(ctx context.Context) error {
 		return err
 	}
 	w.observeChanges = true
-	w.log.Infof("Watcher pornit. Monitorizez: %s", w.cfg.InputFolder)
+	w.log.Infof("Watcher pornit. Transferuri: %s; trasabilitate: %s; preturi: %s; rezultate: %s", w.cfg.InputFolder, w.cfg.TraceInputFolder, w.cfg.PriceInputFolder, w.cfg.OutputFolder)
 	ticker := time.NewTicker(time.Duration(w.cfg.PollIntervalSec) * time.Second)
 	defer ticker.Stop()
 	for {
@@ -71,6 +71,10 @@ func (w *Watcher) processAvailableSafely(opts ProcessOptions) (outputs []string,
 }
 
 func (w *Watcher) ProcessAvailable(opts ProcessOptions) ([]string, error) {
+	return w.ProcessSharedAvailable(opts)
+}
+
+func (w *Watcher) processTransferAvailable(opts ProcessOptions) ([]string, error) {
 	lock, acquired, err := tryAcquireProcessingLock(w.cfg.InputFolder)
 	if err != nil {
 		return nil, fmt.Errorf("nu pot obtine blocarea procesarii: %w", err)
@@ -144,11 +148,7 @@ func (w *Watcher) processAvailable(opts ProcessOptions) ([]string, error) {
 			w.log.Warnf("Fisier neidentificabil ignorat: %s", path)
 		}
 	}
-	for path := range w.observations {
-		if !present[path] {
-			delete(w.observations, path)
-		}
-	}
+	w.cleanupObservations(w.cfg.InputFolder, present)
 
 	if len(transfers) == 0 {
 		if opts.MoveFiles {

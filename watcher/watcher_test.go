@@ -9,6 +9,7 @@ import (
 
 	"vif_watcher/config"
 	"vif_watcher/logger"
+	"vif_watcher/model"
 )
 
 const (
@@ -34,7 +35,7 @@ func TestProcessingLockRejectsSecondProcessor(t *testing.T) {
 	}
 }
 
-func TestTruncatedPDFMovesToErrors(t *testing.T) {
+func TestTruncatedPDFStaysInInput(t *testing.T) {
 	cfg := testConfig(t)
 	path := filepath.Join(cfg.InputFolder, "transfer_incomplet.pdf")
 	if err := os.WriteFile(path, []byte("%PDF-1.4\npartial-data-without-eof"), 0644); err != nil {
@@ -44,8 +45,11 @@ func TestTruncatedPDFMovesToErrors(t *testing.T) {
 	if err == nil {
 		t.Fatal("truncated PDF did not produce an error")
 	}
-	if _, statErr := os.Stat(filepath.Join(cfg.ErrorFolder, filepath.Base(path))); statErr != nil {
-		t.Fatalf("truncated PDF was not moved to errors: %v", statErr)
+	if _, statErr := os.Stat(path); statErr != nil {
+		t.Fatalf("truncated PDF did not remain in input: %v", statErr)
+	}
+	if _, statErr := os.Stat(filepath.Join(cfg.ErrorFolder, filepath.Base(path))); !os.IsNotExist(statErr) {
+		t.Fatalf("truncated PDF was moved before a complete run: %v", statErr)
 	}
 }
 
@@ -160,7 +164,7 @@ func TestTraceabilityWaitsForBothTransferTypes(t *testing.T) {
 	assertProcessedPDFs(t, cfg.ProcessedFolder, transferSC2Fixture, transferSC3Fixture, trasaFixture)
 }
 
-func TestNextSuccessfulRunReplacesPreviousSourceBackup(t *testing.T) {
+func TestNextSuccessfulRunRetainsPreviousSourceBackup(t *testing.T) {
 	cfg := testConfig(t)
 	w := New(cfg, logger.New(""))
 
@@ -178,52 +182,198 @@ func TestNextSuccessfulRunReplacesPreviousSourceBackup(t *testing.T) {
 	if _, err := w.ProcessFiles([]string{day4TransferSC2, day4TransferSC3}, []string{day234Trasa}, true); err != nil {
 		t.Fatal(err)
 	}
-	assertProcessedPDFs(t, cfg.ProcessedFolder, "ziua-2-3-4-trasabilitate.pdf", "ziua-4-transfer-sc1-sc2.pdf", "ziua-4-transfer-sc1-sc3.pdf")
+	assertProcessedPDFs(t, cfg.ProcessedFolder,
+		"ziua-1-2-3-trasabilitate.pdf", "ziua-3-transfer-sc1-sc2.pdf", "ziua-3-transfer-sc1-sc3.pdf",
+		"ziua-2-3-4-trasabilitate.pdf", "ziua-4-transfer-sc1-sc2.pdf", "ziua-4-transfer-sc1-sc3.pdf")
 	if _, err := os.Stat(filepath.Join(cfg.ProcessedFolder, ".vif-state")); err != nil {
 		t.Fatalf("persistent duplicate state was removed: %v", err)
 	}
 }
 
-func TestCompletedTransferIsRecoveredWithoutTrasabilitate(t *testing.T) {
+func TestSharedArchiveRecoveryKeepsVerifiedCopiesAndFinishesRemoval(t *testing.T) {
 	cfg := testConfig(t)
 	w := New(cfg, logger.New(""))
-	transfer := copyFixture(t, transferSC3Fixture, cfg.InputFolder)
-	trasa := copyFixture(t, trasaFixture, cfg.InputFolder)
-	if _, err := w.ProcessFiles([]string{transfer}, []string{trasa}, true); err != nil {
+	sourceDir := filepath.Join(t.TempDir(), "sources")
+	if err := os.MkdirAll(sourceDir, 0755); err != nil {
 		t.Fatal(err)
 	}
+	sourceA := writeMinimalPDF(t, filepath.Join(sourceDir, "a.pdf"), "A")
+	sourceB := writeMinimalPDF(t, filepath.Join(sourceDir, "b.pdf"), "B")
+	stateDir := filepath.Join(cfg.ProcessedFolder, ".vif-state")
+	if err := os.MkdirAll(stateDir, 0755); err != nil {
+		t.Fatal(err)
+	}
+	ref := &sharedBatchStateRef{
+		path:  filepath.Join(stateDir, "batch_recovery.json"),
+		state: sharedBatchState{Fingerprint: "recovery", TransferOutputs: map[string]string{}},
+	}
+	entries, err := planSharedArchive([]string{sourceA, sourceB}, cfg.ProcessedFolder)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ref.state.ArchiveEntries = entries
+	if err := saveSharedBatchState(ref); err != nil {
+		t.Fatal(err)
+	}
+	if err := copyVerified(entries[0].SourcePath, entries[0].DestinationPath, entries[0].Fingerprint); err != nil {
+		t.Fatal(err)
+	}
+	if err := w.recoverSharedArchives(); err != nil {
+		t.Fatal(err)
+	}
+	for _, source := range []string{sourceA, sourceB} {
+		if _, err := os.Stat(source); !os.IsNotExist(err) {
+			t.Fatalf("source remained after recovery: %s (%v)", source, err)
+		}
+	}
+	for _, entry := range entries {
+		if fingerprint, err := fingerprintFile(entry.DestinationPath); err != nil || fingerprint != entry.Fingerprint {
+			t.Fatalf("invalid recovered archive %s: %v", entry.DestinationPath, err)
+		}
+	}
+}
 
-	if err := os.Remove(trasa); err != nil {
+func TestSharedArchiveNeverDeletesPreviousBackups(t *testing.T) {
+	cfg := testConfig(t)
+	w := New(cfg, logger.New(""))
+	oldBackup := writeMinimalPDF(t, filepath.Join(cfg.ProcessedFolder, "old.pdf"), "OLD")
+	source := writeMinimalPDF(t, filepath.Join(t.TempDir(), "new.pdf"), "NEW")
+	ref := &sharedBatchStateRef{
+		path:  filepath.Join(cfg.ProcessedFolder, ".vif-state", "batch_keep.json"),
+		state: sharedBatchState{Fingerprint: "keep", TransferOutputs: map[string]string{}},
+	}
+	if err := os.MkdirAll(filepath.Dir(ref.path), 0755); err != nil {
 		t.Fatal(err)
 	}
-	remaining := copyFixtureAs(t, transferSC3Fixture, "transfer-ramas-dupa-intrerupere.pdf", cfg.InputFolder)
-	if _, err := w.ProcessAvailable(ProcessOptions{MoveFiles: true, IgnoreStability: true}); err != nil {
+	if err := w.archiveSharedBatch([]string{source}, ref); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := os.Stat(remaining); !os.IsNotExist(err) {
-		t.Fatalf("completed transfer remained in input: %v", err)
+	if _, err := os.Stat(oldBackup); err != nil {
+		t.Fatalf("previous backup was deleted: %v", err)
+	}
+}
+
+func TestCorruptArchiveStateIsQuarantinedWithoutBlocking(t *testing.T) {
+	cfg := testConfig(t)
+	stateDir := filepath.Join(cfg.ProcessedFolder, ".vif-state")
+	if err := os.MkdirAll(stateDir, 0755); err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(stateDir, "batch_corrupt.json")
+	if err := os.WriteFile(path, []byte("{not-json"), 0644); err != nil {
+		t.Fatal(err)
+	}
+	if err := New(cfg, logger.New("")).recoverSharedArchives(); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(path); !os.IsNotExist(err) {
+		t.Fatalf("corrupt state was not quarantined: %v", err)
+	}
+	quarantined, _ := filepath.Glob(path + ".invalid-*")
+	if len(quarantined) != 1 {
+		t.Fatalf("quarantined states = %v", quarantined)
+	}
+}
+
+func TestAutomaticVITA3MultiPriceFlowRealReports(t *testing.T) {
+	root := `C:\Users\Marius\Desktop\fisiere pentru teste`
+	fixtures := []string{
+		"transfer 03 sc1--sc2.pdf", "transfer 03  sc1--sc3.pdf",
+		"raport trasabilitate 25__03.pdf", "pret raport nou.pdf", "pret raport 01-03.pdf",
+	}
+	for _, name := range fixtures {
+		if _, err := os.Stat(filepath.Join(root, name)); os.IsNotExist(err) {
+			t.Skipf("fixture local absent: %s", name)
+		}
+	}
+	cfg := testConfig(t)
+	copyExternalFixture(t, filepath.Join(root, fixtures[0]), cfg.InputFolder)
+	copyExternalFixture(t, filepath.Join(root, fixtures[1]), cfg.InputFolder)
+	copyExternalFixture(t, filepath.Join(root, fixtures[2]), cfg.TraceInputFolder)
+	copyExternalFixture(t, filepath.Join(root, fixtures[3]), cfg.PriceInputFolder)
+	copyExternalFixture(t, filepath.Join(root, fixtures[4]), cfg.PriceInputFolder)
+
+	outputs, err := New(cfg, logger.New("")).ProcessAvailable(ProcessOptions{MoveFiles: true, IgnoreStability: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(outputs) != 3 {
+		t.Fatalf("outputs = %v", outputs)
+	}
+	for _, name := range []string{
+		"Trasabilitate+Pret 03.08.2026.pdf",
+		"Transfer 1_2 detaliat 03.08.2026.pdf",
+		"Transfer 1_3 detaliat 03.08.2026.pdf",
+	} {
+		if _, err := os.Stat(filepath.Join(cfg.OutputFolder, name)); err != nil {
+			t.Fatalf("missing output %s: %v", name, err)
+		}
+	}
+	assertProcessedPDFs(t, cfg.ProcessedFolder, fixtures...)
+}
+
+func TestSharedTransferTargetDateUsesTransferEndDate(t *testing.T) {
+	transfers := []parsedTransfer{
+		{path: `C:\input\transfer-1-2.pdf`, report: model.TransferReport{DataInceput: "06/08/2026", DataSfarsit: "07/08/2026"}},
+		{path: `C:\input\transfer-1-3.pdf`, report: model.TransferReport{DataInceput: "07/08/2026", DataSfarsit: "07/08/2026"}},
+	}
+	got, err := sharedTransferTargetDate(transfers)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got != "07/08/2026" {
+		t.Fatalf("data tinta = %s", got)
+	}
+}
+
+func TestSharedTransferTargetDateRejectsMixedDays(t *testing.T) {
+	transfers := []parsedTransfer{
+		{path: `C:\input\transfer-1-2.pdf`, report: model.TransferReport{DataSfarsit: "07/08/2026"}},
+		{path: `C:\input\transfer-1-3.pdf`, report: model.TransferReport{DataSfarsit: "08/08/2026"}},
+	}
+	if _, err := sharedTransferTargetDate(transfers); err == nil {
+		t.Fatal("transferurile din zile diferite au fost acceptate")
+	}
+}
+
+func TestPriceSetFingerprintIncludesTransferDate(t *testing.T) {
+	trace := writeMinimalPDF(t, filepath.Join(t.TempDir(), "trace.pdf"), "TRACE")
+	price := writeMinimalPDF(t, filepath.Join(t.TempDir(), "price.pdf"), "PRICE")
+	first, err := fingerprintPriceSetForDate(trace, []string{price}, "07/08/2026")
+	if err != nil {
+		t.Fatal(err)
+	}
+	second, err := fingerprintPriceSetForDate(trace, []string{price}, "08/08/2026")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if first == second {
+		t.Fatal("starea persistenta este identica pentru doua date de transfer")
+	}
+}
+
+func TestAutomaticFlowKeepsTransferUntilTraceAndPriceExist(t *testing.T) {
+	cfg := testConfig(t)
+	remaining := copyFixture(t, transferSC3Fixture, cfg.InputFolder)
+	if _, err := New(cfg, logger.New("")).ProcessAvailable(ProcessOptions{MoveFiles: true, IgnoreStability: true}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(remaining); err != nil {
+		t.Fatalf("transfer was removed before trace and price existed: %v", err)
 	}
 	if matches, _ := filepath.Glob(filepath.Join(cfg.ErrorFolder, "*.pdf")); len(matches) != 0 {
 		t.Fatalf("completed transfer was moved to errors: %v", matches)
 	}
 }
 
-func TestCompletedTraceabilityIsArchivedAfterRestart(t *testing.T) {
+func TestAutomaticFlowRejectsTraceabilityInTransferFolder(t *testing.T) {
 	cfg := testConfig(t)
-	w := New(cfg, logger.New(""))
-	trasa := copyFixture(t, trasaFixture, cfg.InputFolder)
-	transferSC2 := copyFixture(t, transferSC2Fixture, cfg.InputFolder)
-	transferSC3 := copyFixture(t, transferSC3Fixture, cfg.InputFolder)
-	if _, err := w.ProcessFiles([]string{transferSC2, transferSC3}, []string{trasa}, true); err != nil {
-		t.Fatal(err)
+	wrongFolder := copyFixture(t, trasaFixture, cfg.InputFolder)
+	if _, err := New(cfg, logger.New("")).ProcessAvailable(ProcessOptions{MoveFiles: true, IgnoreStability: true}); err == nil {
+		t.Fatal("traceability in transfer folder did not produce an error")
 	}
-
-	leftBehind := copyFixture(t, trasaFixture, cfg.InputFolder)
-	if _, err := New(cfg, logger.New("")).ProcessAvailable(ProcessOptions{MoveFiles: true, IgnoreStability: true}); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := os.Stat(leftBehind); !os.IsNotExist(err) {
-		t.Fatalf("completed traceability remained after restart: %v", err)
+	if _, err := os.Stat(wrongFolder); err != nil {
+		t.Fatalf("wrongly placed traceability did not remain in input: %v", err)
 	}
 }
 
@@ -316,4 +466,26 @@ func assertProcessedPDFs(t *testing.T, dir string, expected ...string) {
 			t.Fatalf("expected processed file %s: %v", name, err)
 		}
 	}
+}
+
+func writeMinimalPDF(t *testing.T, path, marker string) string {
+	t.Helper()
+	raw := []byte("%PDF-1.4\n% " + marker + "\n12345678901234567890\n%%EOF\n")
+	if err := os.WriteFile(path, raw, 0644); err != nil {
+		t.Fatal(err)
+	}
+	return path
+}
+
+func copyExternalFixture(t *testing.T, source, destDir string) string {
+	t.Helper()
+	raw, err := os.ReadFile(source)
+	if err != nil {
+		t.Fatal(err)
+	}
+	destination := filepath.Join(destDir, filepath.Base(source))
+	if err := os.WriteFile(destination, raw, 0644); err != nil {
+		t.Fatal(err)
+	}
+	return destination
 }

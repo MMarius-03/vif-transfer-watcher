@@ -19,6 +19,19 @@ type Generator struct {
 	fontBold    string
 }
 
+const (
+	reportMarginX     = 8.0
+	reportBottomY     = 198.0
+	resultRowHeight   = 4.0
+	subtotalRowHeight = 4.6
+
+	columnKg          = 10
+	columnBuc         = 11
+	columnTransporter = 12
+)
+
+var reportColumnWidths = []float64{14, 40, 14, 21, 19, 12, 17, 32, 21, 9, 20, 19, 43}
+
 func New() *Generator {
 	return &Generator{}
 }
@@ -40,9 +53,9 @@ func (g *Generator) GenerateTo(report model.ResultReport, outPath string) (strin
 	}
 
 	g.fontRegular, g.fontBold = findFonts()
-	pdf := gofpdf.New("P", "mm", "A4", "")
-	pdf.SetMargins(10, 10, 10)
-	pdf.SetAutoPageBreak(false, 12)
+	pdf := gofpdf.New("L", "mm", "A4", "")
+	pdf.SetMargins(reportMarginX, 8, reportMarginX)
+	pdf.SetAutoPageBreak(false, 10)
 	pdf.AliasNbPages("{nb}")
 
 	fontName := "Arial"
@@ -54,15 +67,15 @@ func (g *Generator) GenerateTo(report model.ResultReport, outPath string) (strin
 		}
 	}
 
-	colWidths := []float64{15, 38, 13, 22, 18, 22, 18, 44}
-	rowH := 5.0
-	bottom := 282.0
+	colWidths := reportColumnWidths
+	rowH := resultRowHeight
+	bottom := reportBottomY
 	var currentBlock *model.ResultBlock
 
 	pdf.SetFooterFunc(func() {
-		pdf.SetY(-10)
-		pdf.SetFont(fontName, "", 7)
-		pdf.CellFormat(0, 4, fmt.Sprintf("V.I.F. (mvk2edip.p) SAMCOM - SAMCOM MEAT [+Nr.Abatorizare] Editata la data de %s ora %s", report.Transfer.FooterDate, report.Transfer.FooterTime), "", 0, "L", false, 0, "")
+		pdf.SetY(-8)
+		pdf.SetFont(fontName, "", 6.5)
+		pdf.CellFormat(0, 3.5, fmt.Sprintf("V.I.F. (mvk2edip.p) SAMCOM - SAMCOM MEAT [+Nr.Abatorizare + Trasabilitate] Editata la data de %s ora %s", report.Transfer.FooterDate, report.Transfer.FooterTime), "", 0, "L", false, 0, "")
 	})
 	pdf.SetHeaderFunc(func() {
 		renderHeader(pdf, fontName, report, currentBlock, colWidths)
@@ -90,14 +103,15 @@ func (g *Generator) GenerateTo(report model.ResultReport, outPath string) (strin
 			if !groupStarted {
 				return
 			}
-			if pdf.GetY()+rowH > bottom {
+			if pdf.GetY()+subtotalRowHeight > bottom {
 				writePage(block)
 			}
-			pdf.SetFont(fontName, "B", 8)
-			pdf.CellFormat(sum(colWidths[:5]), rowH, "Subtotal", "T", 0, "R", false, 0, "")
-			pdf.CellFormat(colWidths[5], rowH, parser.FormatDecimal(groupKg), "T", 0, "R", false, 0, "")
-			pdf.CellFormat(colWidths[6], rowH, parser.FormatDecimal(groupBuc), "T", 0, "R", false, 0, "")
-			pdf.CellFormat(colWidths[7], rowH, "", "T", 1, "L", false, 0, "")
+			pdf.SetFont(fontName, "B", 6.5)
+			pdf.SetDrawColor(110, 110, 110)
+			pdf.CellFormat(sum(colWidths[:columnKg]), subtotalRowHeight, "Subtotal", "1", 0, "R", false, 0, "")
+			pdf.CellFormat(colWidths[columnKg], subtotalRowHeight, parser.FormatDecimal(groupKg), "1", 0, "R", false, 0, "")
+			pdf.CellFormat(colWidths[columnBuc], subtotalRowHeight, parser.FormatDecimal(groupBuc), "1", 0, "R", false, 0, "")
+			pdf.CellFormat(colWidths[columnTransporter], subtotalRowHeight, "", "1", 1, "L", false, 0, "")
 		}
 
 		for _, line := range block.Lines {
@@ -128,14 +142,15 @@ func (g *Generator) GenerateTo(report model.ResultReport, outPath string) (strin
 		pdf.AddPage()
 	}
 	pdf.Ln(2)
-	pdf.SetFont(fontName, "B", 8)
-	pdf.CellFormat(sum(colWidths[:5]), 6, "TOTAL GENERAL", "T", 0, "R", false, 0, "")
-	pdf.CellFormat(colWidths[5], 6, parser.FormatDecimal(report.TotalKg), "T", 0, "R", false, 0, "")
-	pdf.CellFormat(colWidths[6], 6, parser.FormatDecimal(report.TotalBuc), "T", 0, "R", false, 0, "")
-	pdf.CellFormat(colWidths[7], 6, fmt.Sprintf("(%d linii editate)", report.Transfer.LineCount()), "T", 1, "L", false, 0, "")
+	pdf.SetFont(fontName, "B", 7)
+	pdf.SetDrawColor(40, 40, 40)
+	pdf.CellFormat(sum(colWidths[:columnKg]), 5.5, "TOTAL GENERAL", "1", 0, "R", false, 0, "")
+	pdf.CellFormat(colWidths[columnKg], 5.5, parser.FormatDecimal(report.TotalKg), "1", 0, "R", false, 0, "")
+	pdf.CellFormat(colWidths[columnBuc], 5.5, parser.FormatDecimal(report.TotalBuc), "1", 0, "R", false, 0, "")
+	pdf.CellFormat(colWidths[columnTransporter], 5.5, fmt.Sprintf("(%d linii editate)", report.Transfer.LineCount()), "1", 1, "L", false, 0, "")
 	if report.MissingCount > 0 {
-		pdf.SetFont(fontName, "", 7)
-		pdf.CellFormat(0, 5, fmt.Sprintf("WARNING: %d loturi fara Nr. Abatorizare in trasabilitate", report.MissingCount), "", 1, "L", false, 0, "")
+		pdf.SetFont(fontName, "", 6.5)
+		pdf.CellFormat(0, 4, fmt.Sprintf("WARNING: %d loturi fara date in trasabilitate", report.MissingCount), "", 1, "L", false, 0, "")
 	}
 
 	tmp, err := os.CreateTemp(outputDir, ".vif-report-*.pdf.tmp")
@@ -175,9 +190,26 @@ func ValidatePDF(path string, report model.ResultReport) error {
 	}
 	checks := []string{
 		"TOTAL GENERAL",
+		"Varsta",
+		"Rasa",
+		"Nr Matricol",
+		"Clasificare",
+		"Sex",
 		parser.FormatDecimal(report.TotalKg),
 		parser.FormatDecimal(report.TotalBuc),
 		fmt.Sprintf("(%d linii editate)", report.Transfer.LineCount()),
+	}
+	for _, block := range report.Blocks {
+		for _, line := range block.Lines {
+			if line.Status != "OK" {
+				continue
+			}
+			checks = append(checks, line.Varsta, line.Rasa, line.NrMatricol, line.Clasificare, line.Sex)
+			break
+		}
+		if len(checks) > 9 {
+			break
+		}
 	}
 	for _, expected := range checks {
 		if !strings.Contains(text, expected) {
@@ -201,18 +233,19 @@ func renameWithRetry(src, dest string) error {
 }
 
 func renderHeader(pdf *gofpdf.Fpdf, fontName string, report model.ResultReport, block *model.ResultBlock, colWidths []float64) {
-	pdf.SetY(10)
+	totalWidth := sum(colWidths)
+	pdf.SetXY(reportMarginX, 8)
 	pdf.SetFont(fontName, "B", 9)
-	pdf.CellFormat(145, 5, "VIF- MVTRMUL1 - miscari de stoc multi site1 [+ Nr. Abatorizare]", "", 0, "L", false, 0, "")
-	pdf.CellFormat(45, 5, fmt.Sprintf("Pagina %d/{nb}", pdf.PageNo()), "", 1, "R", false, 0, "")
+	pdf.CellFormat(totalWidth-40, 4.5, "VIF- MVTRMUL1 - miscari de stoc multi site1 [+ Nr. Abatorizare + Trasabilitate]", "", 0, "L", false, 0, "")
+	pdf.CellFormat(40, 4.5, fmt.Sprintf("Pagina %d/{nb}", pdf.PageNo()), "", 1, "R", false, 0, "")
 
-	pdf.SetFont(fontName, "", 8)
+	pdf.SetFont(fontName, "", 7.2)
 	rangeText := report.Transfer.DataInceput
 	if report.Transfer.DataSfarsit != "" && report.Transfer.DataSfarsit != report.Transfer.DataInceput {
 		rangeText += " -> " + report.Transfer.DataSfarsit
 	}
-	pdf.CellFormat(95, 4.5, "Data transfer: : "+rangeText, "", 0, "L", false, 0, "")
-	pdf.CellFormat(95, 4.5, "Tip : "+report.Transfer.TipCod, "", 1, "L", false, 0, "")
+	pdf.CellFormat(totalWidth*0.5, 3.8, "Data transfer: : "+rangeText, "", 0, "L", false, 0, "")
+	pdf.CellFormat(totalWidth*0.5, 3.8, "Tip : "+report.Transfer.TipCod, "", 1, "L", false, 0, "")
 
 	responsabil := report.Transfer.Responsabil
 	tip := ""
@@ -226,21 +259,43 @@ func renderHeader(pdf *gofpdf.Fpdf, fontName string, report model.ResultReport, 
 		data = block.DataTransfer
 		ora = block.OraTransfer
 	}
-	pdf.CellFormat(0, 4.5, "Responsabil transfer: : "+responsabil, "", 1, "L", false, 0, "")
-	pdf.CellFormat(125, 4.5, "Tip de transfer: : "+tip, "", 0, "L", false, 0, "")
-	pdf.CellFormat(65, 4.5, "Data transfer: : "+data, "", 1, "L", false, 0, "")
-	pdf.CellFormat(0, 4.5, "Ora transfer : "+ora, "", 1, "L", false, 0, "")
+	pdf.CellFormat(totalWidth, 3.8, "Responsabil transfer: : "+responsabil, "", 1, "L", false, 0, "")
+	pdf.CellFormat(totalWidth*0.65, 3.8, "Tip de transfer: : "+tip, "", 0, "L", false, 0, "")
+	pdf.CellFormat(totalWidth*0.35, 3.8, "Data transfer: : "+data, "", 1, "L", false, 0, "")
+	pdf.CellFormat(totalWidth, 3.8, "Ora transfer : "+ora, "", 1, "L", false, 0, "")
 
-	pdf.SetFont(fontName, "B", 7.5)
-	headers := []string{"Articol", "Denumire", "Nr. Abat.", "LOT", "LOT SAMCOM", "Unitate (Kg)", "Unitate (Buc)", "Transportator"}
-	for i, header := range headers {
-		pdf.CellFormat(colWidths[i], 6, header, "1", 0, "C", false, 0, "")
+	renderTableHeader(pdf, fontName, colWidths)
+}
+
+func renderTableHeader(pdf *gofpdf.Fpdf, fontName string, colWidths []float64) {
+	headers := []string{
+		"Articol", "Denumire", "Nr.\nAbat.", "LOT", "LOT\nSAMCOM",
+		"Varsta", "Rasa", "Nr Matricol", "Clasificare", "Sex",
+		"Unitate\n(Kg)", "Unitate\n(Buc)", "Transportator",
 	}
-	pdf.Ln(-1)
+	headerY := pdf.GetY()
+	headerHeight := 7.6
+	x := reportMarginX
+	pdf.SetFillColor(235, 235, 235)
+	pdf.SetDrawColor(80, 80, 80)
+	pdf.SetFont(fontName, "B", 6.2)
+	for index, header := range headers {
+		width := colWidths[index]
+		pdf.Rect(x, headerY, width, headerHeight, "DF")
+		lines := strings.Count(header, "\n") + 1
+		textY := headerY + 2.5
+		if lines > 1 {
+			textY = headerY + 0.8
+		}
+		pdf.SetXY(x, textY)
+		pdf.MultiCell(width, 3, header, "", "C", false)
+		x += width
+	}
+	pdf.SetXY(reportMarginX, headerY+headerHeight)
 }
 
 func renderResultRow(pdf *gofpdf.Fpdf, fontName string, colWidths []float64, rowH float64, line model.ResultLine, firstInGroup bool) {
-	pdf.SetFont(fontName, "", 7.4)
+	pdf.SetFont(fontName, "", 6.2)
 	articol := ""
 	denumire := ""
 	lotSamcom := ""
@@ -250,8 +305,18 @@ func renderResultRow(pdf *gofpdf.Fpdf, fontName string, colWidths []float64, row
 		lotSamcom = line.LotSamcom
 	}
 	nr := "-"
+	varsta := "-"
+	rasa := "-"
+	nrMatricol := "-"
+	clasificare := "-"
+	sex := "-"
 	if line.Status == "OK" {
 		nr = fmt.Sprintf("%d", line.NrAbator)
+		varsta = line.Varsta
+		rasa = line.Rasa
+		nrMatricol = line.NrMatricol
+		clasificare = line.Clasificare
+		sex = line.Sex
 	}
 	transportator := line.Transportator
 	if line.Status != "OK" {
@@ -263,17 +328,24 @@ func renderResultRow(pdf *gofpdf.Fpdf, fontName string, colWidths []float64, row
 	}
 	values := []string{
 		articol,
-		truncate(denumire, 27),
+		denumire,
 		nr,
 		line.Lot,
 		lotSamcom,
+		varsta,
+		rasa,
+		nrMatricol,
+		clasificare,
+		sex,
 		parser.FormatDecimal(line.KgTransfer),
 		parser.FormatDecimal(line.BucTransfer),
-		truncate(transportator, 34),
+		transportator,
 	}
-	align := []string{"L", "L", "R", "C", "C", "R", "R", "L"}
+	align := []string{"L", "L", "R", "C", "C", "C", "C", "L", "C", "C", "R", "R", "L"}
+	pdf.SetDrawColor(205, 205, 205)
 	for i, value := range values {
-		pdf.CellFormat(colWidths[i], rowH, value, "", 0, align[i], false, 0, "")
+		value = fitCellText(pdf, value, colWidths[i]-1.2)
+		pdf.CellFormat(colWidths[i], rowH, value, "1", 0, align[i], false, 0, "")
 	}
 	pdf.Ln(-1)
 }
@@ -313,12 +385,22 @@ func sum(values []float64) float64 {
 	return total
 }
 
-func truncate(s string, max int) string {
-	if len([]rune(s)) <= max {
-		return s
+func fitCellText(pdf *gofpdf.Fpdf, value string, maxWidth float64) string {
+	if pdf.GetStringWidth(value) <= maxWidth {
+		return value
 	}
-	runes := []rune(s)
-	return string(runes[:max-1]) + "."
+	runes := []rune(value)
+	for len(runes) > 1 {
+		runes = runes[:len(runes)-1]
+		candidate := string(runes) + "."
+		if pdf.GetStringWidth(candidate) <= maxWidth {
+			return candidate
+		}
+	}
+	if len(runes) == 1 && pdf.GetStringWidth(string(runes)) <= maxWidth {
+		return string(runes)
+	}
+	return ""
 }
 
 func outputFilename(report model.TransferReport) string {
@@ -356,6 +438,13 @@ func sanitizeFilename(name string) string {
 	name = re.ReplaceAllString(name, "_")
 	name = regexp.MustCompile(`\s+`).ReplaceAllString(name, "_")
 	return strings.Trim(name, "._ ")
+}
+
+func sanitizeReadableFilename(name string) string {
+	re := regexp.MustCompile(`[<>:"/\\|?*]+`)
+	name = re.ReplaceAllString(name, "_")
+	name = regexp.MustCompile(`\s+`).ReplaceAllString(name, " ")
+	return strings.Trim(name, ". ")
 }
 
 func NextOutputPath(report model.TransferReport, dir string) string {

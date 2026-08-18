@@ -17,15 +17,24 @@ func parseDecimal(raw string) (float64, error) {
 }
 
 func FormatDecimal(value float64) string {
+	return FormatDecimalPlaces(value, 3)
+}
+
+func FormatDecimal2(value float64) string {
+	return FormatDecimalPlaces(value, 2)
+}
+
+func FormatDecimalPlaces(value float64, places int) string {
 	sign := ""
 	if value < 0 {
 		sign = "-"
 		value = -value
 	}
-	rounded := int64(math.Round(value * 1000))
-	whole := rounded / 1000
-	frac := rounded % 1000
-	return sign + groupThousands(whole) + "," + fmt.Sprintf("%03d", frac)
+	scale := math.Pow10(places)
+	rounded := int64(math.Round(value * scale))
+	whole := rounded / int64(scale)
+	frac := rounded % int64(scale)
+	return sign + groupThousands(whole) + "," + fmt.Sprintf("%0*d", places, frac)
 }
 
 func groupThousands(value int64) string {

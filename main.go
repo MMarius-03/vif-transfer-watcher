@@ -25,7 +25,7 @@ type program struct {
 	done   chan struct{}
 }
 
-const version = "1.2.0"
+const version = "1.6.4"
 
 func main() {
 	if len(os.Args) > 1 {
@@ -36,6 +36,8 @@ func main() {
 			exit(runOnce(os.Args[2:]))
 		case "process":
 			exit(runProcess(os.Args[2:]))
+		case "process-prices":
+			exit(runProcessPrices(os.Args[2:]))
 		case "install", "start", "stop", "restart", "uninstall":
 			exit(runServiceControl(os.Args[1], os.Args[2:]))
 		case "help", "-h", "--help":
@@ -107,11 +109,12 @@ func runProcess(args []string) error {
 	configPath := fs.String("config", "", "cale config.json")
 	transferArg := fs.String("transfer", "", "fisier transfer PDF; pentru mai multe, separa cu ;")
 	trasaArg := fs.String("trasabilitate", "", "fisier trasabilitate PDF; pentru mai multe, separa cu ;")
+	priceArg := fs.String("pret", "", "fisier pret PDF; pentru mai multe, separa cu ;")
 	output := fs.String("output", "", "folder output optional")
 	_ = fs.Parse(args)
 
-	if *transferArg == "" || *trasaArg == "" {
-		return fmt.Errorf("process cere --transfer si --trasabilitate")
+	if *transferArg == "" || *trasaArg == "" || *priceArg == "" {
+		return fmt.Errorf("process cere --transfer, --trasabilitate si --pret")
 	}
 	cfg, _, err := config.Load(*configPath)
 	if err != nil {
@@ -121,7 +124,38 @@ func runProcess(args []string) error {
 		cfg.OutputFolder = absOrClean(*output)
 	}
 	log := logger.New(cfg.LogFolder)
-	outs, err := watcher.New(cfg, log).ProcessFiles(splitPaths(*transferArg), splitPaths(*trasaArg), false)
+	trasaPaths := splitPaths(*trasaArg)
+	if len(trasaPaths) != 1 {
+		return fmt.Errorf("process cere exact un fisier --trasabilitate")
+	}
+	outs, err := watcher.New(cfg, log).ProcessTransferPriceFiles(splitPaths(*transferArg), trasaPaths[0], splitPaths(*priceArg))
+	for _, out := range outs {
+		fmt.Println(out)
+	}
+	return err
+}
+
+func runProcessPrices(args []string) error {
+	fs := flag.NewFlagSet("process-prices", flag.ExitOnError)
+	configPath := fs.String("config", "", "cale config.json")
+	transferArg := fs.String("transfer", "", "fisier transfer PDF; pentru mai multe, separa cu ;")
+	trasaArg := fs.String("trasabilitate", "", "fisier trasabilitate PDF")
+	priceArg := fs.String("pret", "", "fisier pret PDF; pentru mai multe, separa cu ;")
+	output := fs.String("output", "", "folder output optional")
+	_ = fs.Parse(args)
+
+	if *transferArg == "" || *trasaArg == "" || *priceArg == "" {
+		return fmt.Errorf("process-prices cere --transfer, --trasabilitate si --pret")
+	}
+	cfg, _, err := config.Load(*configPath)
+	if err != nil {
+		return err
+	}
+	if *output != "" {
+		cfg.OutputFolder = absOrClean(*output)
+	}
+	log := logger.New(cfg.LogFolder)
+	outs, err := watcher.New(cfg, log).ProcessPriceCatalogFiles(splitPaths(*transferArg), absOrClean(*trasaArg), splitPaths(*priceArg))
 	for _, out := range outs {
 		fmt.Println(out)
 	}
@@ -149,7 +183,7 @@ func newService(prg *program) (service.Service, error) {
 	svcConfig := &service.Config{
 		Name:        "VIFTransferWatcher",
 		DisplayName: "VIF Transfer Report Watcher",
-		Description: "Monitorizeaza PDF-uri VIF si genereaza raport Transfer cu Nr. Abatorizare.",
+		Description: "Monitorizeaza trei foldere VIF si genereaza rapoarte Transfer si Trasabilitate cu Preturi.",
 	}
 	return service.New(prg, svcConfig)
 }
@@ -207,7 +241,8 @@ func usage() {
 	fmt.Println(`Utilizare:
   vif_watcher.exe run
   vif_watcher.exe once [-no-move] [-ignore-stability]
-  vif_watcher.exe process --transfer "transfer.pdf" --trasabilitate "trasa.pdf" [--output "raport final"]
+  vif_watcher.exe process --transfer "transfer.pdf" --trasabilitate "trasa.pdf" --pret "pret.pdf" [--output "rapoarte finale"]
+  vif_watcher.exe process-prices --transfer "transfer.pdf" --trasabilitate "trasa.pdf" --pret "pret.pdf" [--output "rapoarte finale"]
   vif_watcher.exe version
   vif_watcher.exe install|start|stop|restart|uninstall`)
 }

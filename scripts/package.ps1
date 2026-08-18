@@ -1,5 +1,5 @@
 param(
-    [string]$Version = "1.2.0"
+    [string]$Version = "1.6.4"
 )
 
 $ErrorActionPreference = "Stop"
@@ -22,11 +22,23 @@ try {
     }
     New-Item -ItemType Directory -Force $stageRoot | Out-Null
 
+    foreach ($folder in @(
+        "fisiere transfer intrare",
+        "fisiere trasabilitate intrare",
+        "fisiere pret intrare",
+        "rapoarte finale",
+        "processed",
+        "errors",
+        "logs"
+    )) {
+        New-Item -ItemType Directory -Force (Join-Path $stageRoot $folder) | Out-Null
+    }
+
     go build -trimpath -ldflags="-s -w" -o (Join-Path $stageRoot "vif_watcher.exe") .
-    Copy-Item config.json, README.md, ROBUSTETE_SI_OPERARE.md, CHANGELOG.md, LICENSE -Destination $stageRoot
+    Copy-Item config.json, README.md, GHID_RULARE_PROGRAM.md, ROBUSTETE_SI_OPERARE.md, CHANGELOG.md, LICENSE -Destination $stageRoot
 
     Compress-Archive -Path $stageRoot -DestinationPath $archivePath -CompressionLevel Optimal
-    Remove-Item -LiteralPath $stageRoot -Recurse -Force
+    Write-Output $stageRoot
     Write-Output $archivePath
 }
 finally {

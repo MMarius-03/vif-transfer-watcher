@@ -13,9 +13,8 @@ func Correlate(transfer model.TransferReport, trasa model.TrasabilitateReport) (
 			continue
 		}
 		if existing, ok := trasaByLot[line.Lot]; ok {
-			if existing.NrAbator != line.NrAbator || existing.LotSamcom != line.LotSamcom {
-				return model.ResultReport{}, fmt.Errorf("LOT ambiguu %s in trasabilitate: Nr. Abat. %d/%d, LOT SAMCOM %s/%s",
-					line.Lot, existing.NrAbator, line.NrAbator, existing.LotSamcom, line.LotSamcom)
+			if !sameTrasabilitateIdentity(existing, line) {
+				return model.ResultReport{}, fmt.Errorf("LOT ambiguu %s in trasabilitate: date diferite pentru acelasi LOT", line.Lot)
 			}
 			continue
 		}
@@ -39,6 +38,11 @@ func Correlate(transfer model.TransferReport, trasa model.TrasabilitateReport) (
 				line.NrAbator = ta.NrAbator
 				line.DataAbat = ta.DataAbat
 				line.Categorie = ta.Categorie
+				line.Varsta = ta.Varsta
+				line.Rasa = ta.Rasa
+				line.NrMatricol = ta.NrMatricol
+				line.Clasificare = ta.Clasificare
+				line.Sex = ta.Sex
 				line.Status = "OK"
 				resultBlock.OKCount++
 				result.OKCount++
@@ -55,4 +59,17 @@ func Correlate(transfer model.TransferReport, trasa model.TrasabilitateReport) (
 		result.Blocks = append(result.Blocks, resultBlock)
 	}
 	return result, nil
+}
+
+func sameTrasabilitateIdentity(left, right model.TrasabilitateLine) bool {
+	return left.NrAbator == right.NrAbator &&
+		left.LotSamcom == right.LotSamcom &&
+		left.Varsta == right.Varsta &&
+		left.Rasa == right.Rasa &&
+		left.NrMatricol == right.NrMatricol &&
+		left.Clasificare == right.Clasificare &&
+		left.Sex == right.Sex &&
+		left.KgReala == right.KgReala &&
+		left.Categorie == right.Categorie &&
+		left.DataAbat == right.DataAbat
 }

@@ -3,6 +3,7 @@ package parser
 import (
 	"fmt"
 	"math"
+	"strings"
 	"time"
 
 	"vif_watcher/model"
@@ -58,6 +59,12 @@ func ValidateTrasabilitate(report model.TrasabilitateReport) error {
 	for i, line := range report.Lines {
 		if line.NrAbator <= 0 || !isLot(line.Lot) || !isSamcom(line.LotSamcom) || !finiteNonNegative(line.KgReala) {
 			return fmt.Errorf("trasabilitate linia %d contine date invalide", i+1)
+		}
+		if !isPlainInt(line.Varsta) || strings.TrimSpace(line.Rasa) == "" || strings.TrimSpace(line.NrMatricol) == "" || strings.TrimSpace(line.Clasificare) == "" {
+			return fmt.Errorf("trasabilitate linia %d nu contine toate datele extinse", i+1)
+		}
+		if line.Sex != "M" && line.Sex != "F" {
+			return fmt.Errorf("trasabilitate linia %d contine sex invalid %q", i+1, line.Sex)
 		}
 	}
 	return nil

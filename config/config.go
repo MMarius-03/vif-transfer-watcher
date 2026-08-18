@@ -13,6 +13,7 @@ import (
 
 type Config struct {
 	InputFolder           string   `json:"input_folder"`
+	TraceInputFolder      string   `json:"trace_input_folder"`
 	OutputFolder          string   `json:"output_folder"`
 	ProcessedFolder       string   `json:"processed_folder"`
 	ErrorFolder           string   `json:"error_folder"`
@@ -20,6 +21,11 @@ type Config struct {
 	PollIntervalSec       int      `json:"poll_interval_sec"`
 	FileStableSec         int      `json:"file_stable_sec"`
 	TransferWaitMinutes   int      `json:"transfer_wait_minutes"`
+	PriceInputFolder      string   `json:"price_input_folder"`
+	PriceOutputFolder     string   `json:"price_output_folder"`
+	PriceProcessedFolder  string   `json:"price_processed_folder"`
+	PriceErrorFolder      string   `json:"price_error_folder"`
+	PriceWaitMinutes      int      `json:"price_wait_minutes"`
 	MaxPDFSizeMB          int      `json:"max_pdf_size_mb"`
 	PDFParseTimeoutSec    int      `json:"pdf_parse_timeout_sec"`
 	CleanupPreviousRun    bool     `json:"cleanup_previous_run"`
@@ -30,17 +36,20 @@ type Config struct {
 
 func Defaults(baseDir string) Config {
 	return Config{
-		InputFolder:           filepath.Join(baseDir, "fisiere de intrare"),
-		OutputFolder:          filepath.Join(baseDir, "raport final"),
+		InputFolder:           filepath.Join(baseDir, "fisiere transfer intrare"),
+		TraceInputFolder:      filepath.Join(baseDir, "fisiere trasabilitate intrare"),
+		OutputFolder:          filepath.Join(baseDir, "rapoarte finale"),
 		ProcessedFolder:       filepath.Join(baseDir, "processed"),
 		ErrorFolder:           filepath.Join(baseDir, "errors"),
 		LogFolder:             filepath.Join(baseDir, "logs"),
 		PollIntervalSec:       10,
 		FileStableSec:         5,
 		TransferWaitMinutes:   30,
+		PriceInputFolder:      filepath.Join(baseDir, "fisiere pret intrare"),
+		PriceWaitMinutes:      30,
 		MaxPDFSizeMB:          200,
 		PDFParseTimeoutSec:    90,
-		CleanupPreviousRun:    true,
+		CleanupPreviousRun:    false,
 		RequiredTransferTypes: []string{"TR1_2", "TR1_3"},
 		TransferPattern:       "*.pdf",
 		TrasabilitatePattern:  "*.pdf",
@@ -110,7 +119,11 @@ func (c *Config) EnsureDirs() error {
 	if err := c.Validate(); err != nil {
 		return err
 	}
-	for _, dir := range []string{c.InputFolder, c.OutputFolder, c.ProcessedFolder, c.ErrorFolder, c.LogFolder} {
+	for _, dir := range []string{
+		c.InputFolder, c.TraceInputFolder, c.PriceInputFolder, c.OutputFolder,
+		c.ProcessedFolder, c.ErrorFolder,
+		c.LogFolder,
+	} {
 		if dir == "" {
 			return errors.New("config contains an empty folder path")
 		}
@@ -125,6 +138,9 @@ func (c *Config) applyDefaults(baseDir string) {
 	def := Defaults(baseDir)
 	if c.InputFolder == "" {
 		c.InputFolder = def.InputFolder
+	}
+	if c.TraceInputFolder == "" {
+		c.TraceInputFolder = def.TraceInputFolder
 	}
 	if c.OutputFolder == "" {
 		c.OutputFolder = def.OutputFolder
@@ -146,6 +162,12 @@ func (c *Config) applyDefaults(baseDir string) {
 	}
 	if c.TransferWaitMinutes <= 0 {
 		c.TransferWaitMinutes = def.TransferWaitMinutes
+	}
+	if c.PriceInputFolder == "" {
+		c.PriceInputFolder = def.PriceInputFolder
+	}
+	if c.PriceWaitMinutes <= 0 {
+		c.PriceWaitMinutes = def.PriceWaitMinutes
 	}
 	if c.MaxPDFSizeMB <= 0 {
 		c.MaxPDFSizeMB = def.MaxPDFSizeMB
@@ -174,6 +196,9 @@ func (c Config) Validate() error {
 	if c.TransferWaitMinutes < 1 || c.TransferWaitMinutes > 7*24*60 {
 		return fmt.Errorf("transfer_wait_minutes trebuie sa fie intre 1 si 10080")
 	}
+	if c.PriceWaitMinutes < 1 || c.PriceWaitMinutes > 7*24*60 {
+		return fmt.Errorf("price_wait_minutes trebuie sa fie intre 1 si 10080")
+	}
 	if c.MaxPDFSizeMB < 1 || c.MaxPDFSizeMB > 2048 {
 		return fmt.Errorf("max_pdf_size_mb trebuie sa fie intre 1 si 2048")
 	}
@@ -193,7 +218,8 @@ func (c Config) Validate() error {
 	}
 
 	paths := map[string]string{
-		"input_folder": c.InputFolder, "output_folder": c.OutputFolder,
+		"input_folder": c.InputFolder, "trace_input_folder": c.TraceInputFolder,
+		"price_input_folder": c.PriceInputFolder, "output_folder": c.OutputFolder,
 		"processed_folder": c.ProcessedFolder, "error_folder": c.ErrorFolder,
 		"log_folder": c.LogFolder,
 	}
@@ -223,9 +249,14 @@ func ensureJSONEOF(decoder *json.Decoder) error {
 
 func (c *Config) resolve(baseDir string) {
 	c.InputFolder = resolvePath(baseDir, c.InputFolder)
+	c.TraceInputFolder = resolvePath(baseDir, c.TraceInputFolder)
 	c.OutputFolder = resolvePath(baseDir, c.OutputFolder)
 	c.ProcessedFolder = resolvePath(baseDir, c.ProcessedFolder)
 	c.ErrorFolder = resolvePath(baseDir, c.ErrorFolder)
+	c.PriceInputFolder = resolvePath(baseDir, c.PriceInputFolder)
+	c.PriceOutputFolder = resolvePath(baseDir, c.PriceOutputFolder)
+	c.PriceProcessedFolder = resolvePath(baseDir, c.PriceProcessedFolder)
+	c.PriceErrorFolder = resolvePath(baseDir, c.PriceErrorFolder)
 	c.LogFolder = resolvePath(baseDir, c.LogFolder)
 }
 

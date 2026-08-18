@@ -10,10 +10,17 @@
 
 # Runtime data
 /fisiere de intrare/
+/fisiere transfer intrare/
+/fisiere trasabilitate intrare/
+/fisiere pret intrare/
 /raport final/
+/rapoarte finale/
 /processed/
+/processed preturi/
 /errors/
+/errors preturi/
 /logs/
+/output/
 *.log
 *.tmp
 
@@ -21,6 +28,12 @@
 /fisiere de test/
 /tip fisier final dorit/
 /SPEC_vif_transfer_watcher.md
+
+# Local test runs, generated reports and experimental work
+/_tmp*/
+/modulnou/
+/manual/
+/PLAN_*.md
 
 # Editors and operating system
 .idea/

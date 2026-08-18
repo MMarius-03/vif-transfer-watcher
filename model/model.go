@@ -6,6 +6,7 @@ const (
 	TypeUnknown FileType = iota
 	TypeTransfer
 	TypeTrasabilitate
+	TypePret
 )
 
 func (t FileType) String() string {
@@ -14,6 +15,8 @@ func (t FileType) String() string {
 		return "transfer"
 	case TypeTrasabilitate:
 		return "trasabilitate"
+	case TypePret:
+		return "pret"
 	default:
 		return "unknown"
 	}
@@ -62,12 +65,17 @@ func (r TransferReport) LineCount() int {
 }
 
 type TrasabilitateLine struct {
-	NrAbator  int
-	Lot       string
-	LotSamcom string
-	KgReala   float64
-	Categorie string
-	DataAbat  string
+	NrAbator    int
+	Lot         string
+	LotSamcom   string
+	Varsta      string
+	Rasa        string
+	NrMatricol  string
+	Clasificare string
+	Sex         string
+	KgReala     float64
+	Categorie   string
+	DataAbat    string
 }
 
 type TrasabilitateReport struct {
@@ -75,12 +83,74 @@ type TrasabilitateReport struct {
 	Lines       []TrasabilitateLine
 }
 
+type PriceLine struct {
+	Lot            string
+	Dep            string
+	KgStoc         float64
+	CostRaw        float64
+	CostNormalized float64
+	DataPret       string
+}
+
+type PriceReport struct {
+	SourcePath   string
+	SourcePaths  []string
+	Format       string
+	DataInceput  string
+	DataSfarsit  string
+	DataStocului string
+	Articol      string
+	Lines        []PriceLine
+	DeclaredRows int
+}
+
+type PriceResultLine struct {
+	TrasabilitateLine
+	PretLeiKg *float64
+	Valoare   *float64
+	Status    string
+}
+
+type PriceDaySummary struct {
+	DataAbat          string
+	Lines             []PriceResultLine
+	TotalCarcase      int
+	EvaluatedCount    int
+	MissingPriceCount int
+	TotalKg           float64
+	EvaluatedKg       float64
+	TotalValue        float64
+	AverageWeight     float64
+	WeightedPrice     float64
+}
+
+type PriceResultReport struct {
+	Trace        TrasabilitateReport
+	Price        PriceReport
+	Lines        []PriceResultLine
+	Days         []PriceDaySummary
+	TotalCarcase int
+	Evaluated    int
+	Missing      int
+	TotalKg      float64
+	EvaluatedKg  float64
+	TotalValue   float64
+}
+
 type ResultLine struct {
 	TransferLine
-	NrAbator  int
-	DataAbat  string
-	Categorie string
-	Status    string
+	NrAbator    int
+	DataAbat    string
+	Categorie   string
+	Varsta      string
+	Rasa        string
+	NrMatricol  string
+	Clasificare string
+	Sex         string
+	PretLeiKg   *float64
+	Valoare     *float64
+	Status      string
+	PriceStatus string
 }
 
 type ResultBlock struct {
@@ -93,6 +163,10 @@ type ResultBlock struct {
 	TotalBuc     float64
 	OKCount      int
 	MissingCount int
+	PricedCount  int
+	MissingPrice int
+	PricedKg     float64
+	TotalValue   float64
 }
 
 type ResultReport struct {
@@ -102,4 +176,9 @@ type ResultReport struct {
 	TotalBuc     float64
 	OKCount      int
 	MissingCount int
+	PricedCount  int
+	MissingPrice int
+	PricedKg     float64
+	TotalValue   float64
+	Price        PriceReport
 }

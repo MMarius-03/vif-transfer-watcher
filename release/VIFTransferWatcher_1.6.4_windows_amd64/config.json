@@ -1,0 +1,19 @@
+{
+  "input_folder": "fisiere transfer intrare",
+  "trace_input_folder": "fisiere trasabilitate intrare",
+  "output_folder": "rapoarte finale",
+  "processed_folder": "processed",
+  "error_folder": "errors",
+  "log_folder": "logs",
+  "poll_interval_sec": 10,
+  "file_stable_sec": 5,
+  "transfer_wait_minutes": 30,
+  "price_input_folder": "fisiere pret intrare",
+  "price_wait_minutes": 30,
+  "max_pdf_size_mb": 200,
+  "pdf_parse_timeout_sec": 90,
+  "cleanup_previous_run": false,
+  "required_transfer_types": ["TR1_2", "TR1_3"],
+  "transfer_pattern": "*.pdf",
+  "trasabilitate_pattern": "*.pdf"
+}
