@@ -25,7 +25,7 @@ type program struct {
 	done   chan struct{}
 }
 
-const version = "1.6.6"
+const version = "1.8.2"
 
 func main() {
 	if len(os.Args) > 1 {
