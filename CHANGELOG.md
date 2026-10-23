@@ -1,13 +1,5 @@
 # Changelog
 
-## 1.8.2 - 2026-10-23
-
-- Reports transfer row-count differences up to 9 and continues; stops when the
-  difference is greater than 9.
-- Accepts 9-digit LOT values found in transfer rows.
-- Carries forward the independent Trasabilitate + pret date selection from
-  1.6.5; this release does not include BCM functionality.
-
 ## 1.6.6 - 2026-10-23
 
 - Accepts transfer row-count differences up to 9 with a warning and continues
