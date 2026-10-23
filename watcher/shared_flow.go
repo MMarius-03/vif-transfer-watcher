@@ -62,7 +62,7 @@ func (w *Watcher) ProcessSharedAvailable(opts ProcessOptions) ([]string, error) 
 		return nil, errors.Join(scanErr, ambiguous)
 	}
 	if len(transfers) == 0 {
-		w.log.Infof("Astept MVTRMUL1 in %s pentru stabilirea datei ambelor rapoarte", w.cfg.InputFolder)
+		w.log.Infof("Astept MVTRMUL1 in %s pentru procesarea rapoartelor de transfer", w.cfg.InputFolder)
 		return nil, nil
 	}
 
@@ -132,7 +132,11 @@ func (w *Watcher) ProcessTransferPriceFiles(transfers []string, tracePath string
 	return w.processSharedSet(transfers, tracePath, pricePaths, false, false, true)
 }
 
-func (w *Watcher) ProcessPriceCatalogFiles(transfers []string, tracePath string, pricePaths []string) ([]string, error) {
+func (w *Watcher) ProcessPriceCatalogFiles(tracePath string, pricePaths []string) ([]string, error) {
+	return w.ProcessPriceCatalogFilesWithTransfers(tracePath, pricePaths, nil)
+}
+
+func (w *Watcher) ProcessPriceCatalogFilesWithTransfers(tracePath string, pricePaths, transferPaths []string) ([]string, error) {
 	lockKey := w.cfg.PriceInputFolder + "|manual-price-catalog"
 	lock, acquired, err := tryAcquireProcessingLock(lockKey)
 	if err != nil {
@@ -142,7 +146,11 @@ func (w *Watcher) ProcessPriceCatalogFiles(transfers []string, tracePath string,
 		return nil, fmt.Errorf("alta instanta proceseaza deja raportul de pret")
 	}
 	defer lock.release()
-	return w.processSharedSet(transfers, tracePath, pricePaths, false, true, false)
+	targetDate, err := w.latestPriceDateFromTransfers(transferPaths)
+	if err != nil {
+		return nil, err
+	}
+	return w.processIndependentPriceSetForDate(tracePath, pricePaths, targetDate)
 }
 
 func (w *Watcher) processSharedSet(transferPaths []string, tracePath string, pricePaths []string, moveFiles, generatePrice, generateTransfers bool) ([]string, error) {
@@ -161,7 +169,7 @@ func (w *Watcher) processSharedSet(transferPaths []string, tracePath string, pri
 	if err != nil {
 		return nil, err
 	}
-	w.log.Infof("Data ambelor rapoarte a fost stabilita din transfer: %s", targetDate)
+	w.log.Infof("Data transferurilor a fost stabilita din transfer: %s", targetDate)
 
 	var state *sharedBatchStateRef
 	if moveFiles {
@@ -182,7 +190,6 @@ func (w *Watcher) processSharedSet(transferPaths []string, tracePath string, pri
 	if err != nil {
 		return nil, err
 	}
-	price.DataStocului = targetDate
 
 	if generateTransfers {
 		for index := range parsed {
@@ -202,9 +209,20 @@ func (w *Watcher) processSharedSet(transferPaths []string, tracePath string, pri
 	var outputs []string
 	var processErrs []error
 	if generatePrice {
-		priceResult, priceResultErr := correlator.CorrelatePricesForLots(trace, price, sharedTransferLots(parsed))
+		// The independent Trasabilitate + pret report is keyed by the latest
+		// slaughter day in RAPTRAS2. A transfer date is a movement date and may
+		// be later than the slaughter date of the LOTs, so it must not filter
+		// this report.
+		priceDate, priceDateErr := latestTraceDate(trace)
+		if priceDateErr != nil {
+			return nil, priceDateErr
+		}
+		priceForTrace := price
+		priceForTrace.DataStocului = priceDate
+		w.log.Infof("Data Trasabilitate + pret a fost stabilita din trasabilitate: %s", priceDate)
+		priceResult, priceResultErr := correlator.CorrelatePrices(trace, priceForTrace)
 		if priceResultErr != nil {
-			return nil, fmt.Errorf("raport Trasabilitate + pret pentru data transferului %s: %w", targetDate, priceResultErr)
+			return nil, fmt.Errorf("raport Trasabilitate + pret pentru data sacrificarii %s: %w", priceDate, priceResultErr)
 		}
 		var output string
 		if moveFiles {
@@ -329,6 +347,9 @@ func (w *Watcher) parseSharedTransfers(paths []string) ([]parsedTransfer, []erro
 		if parseErr != nil {
 			errs = append(errs, fmt.Errorf("transfer %s: %w", filepath.Base(path), parseErr))
 			continue
+		}
+		if transfer.OriginalRows > 0 && transfer.OriginalRows != transfer.LineCount() {
+			w.log.Warnf("Transfer %s: PDF-ul declara %d linii, au fost extrase %d; continui cu liniile extrase", filepath.Base(path), transfer.OriginalRows, transfer.LineCount())
 		}
 		typeCode := normalizeTransferType(transfer.TipCod)
 		if previous, ok := seenTypes[typeCode]; ok {

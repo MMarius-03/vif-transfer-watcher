@@ -20,9 +20,9 @@ var (
 	transferTimeRe      = regexp.MustCompile(`(?i)Ora\s+transfer\s*:?\s*(\d{1,2}:\d{2})`)
 	footerEditRe        = regexp.MustCompile(`(?i)Editata\s+la\s+data\s+de\s+(\d{2}/\d{2}/\d{4})`)
 	footerOraRe         = regexp.MustCompile(`(?i)^ora\s+(\d{1,2}:\d{2})`)
-	mainTransferLineRe  = regexp.MustCompile(`^(\d{5,})\s+(.+?)\s+(16\d{6})\s+(\d{4})\s+(` + numberPattern + `)\s+(` + numberPattern + `)(?:\s+(.*))?$`)
-	newSamcomLineRe     = regexp.MustCompile(`^(16\d{6})\s+(\d{4})\s+(` + numberPattern + `)\s+(` + numberPattern + `)(?:\s+(.*))?$`)
-	contTransferLineRe  = regexp.MustCompile(`^(16\d{6})\s+(` + numberPattern + `)\s+(` + numberPattern + `)(?:\s+(.*))?$`)
+	mainTransferLineRe  = regexp.MustCompile(`^(\d{5,})\s+(.+?)\s+(16\d{6,7})\s+(\d{4})\s+(` + numberPattern + `)\s+(` + numberPattern + `)(?:\s+(.*))?$`)
+	newSamcomLineRe     = regexp.MustCompile(`^(16\d{6,7})\s+(\d{4})\s+(` + numberPattern + `)\s+(` + numberPattern + `)(?:\s+(.*))?$`)
+	contTransferLineRe  = regexp.MustCompile(`^(16\d{6,7})\s+(` + numberPattern + `)\s+(` + numberPattern + `)(?:\s+(.*))?$`)
 	subtotalLineRe      = regexp.MustCompile(`^` + numberPattern + `\s+` + numberPattern + `$`)
 	editedRowsRe        = regexp.MustCompile(`\((\d+)\s+linii\s+editate\)`)
 )
@@ -622,7 +622,7 @@ func isArticleToken(s string) bool {
 }
 
 func isLot(s string) bool {
-	return regexp.MustCompile(`^16\d{6}$`).MatchString(s)
+	return regexp.MustCompile(`^16\d{6,7}$`).MatchString(s)
 }
 
 func isSamcom(s string) bool {

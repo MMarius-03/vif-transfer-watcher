@@ -71,7 +71,12 @@ func (w *Watcher) processAvailableSafely(opts ProcessOptions) (outputs []string,
 }
 
 func (w *Watcher) ProcessAvailable(opts ProcessOptions) ([]string, error) {
-	return w.ProcessSharedAvailable(opts)
+	transferOutputs, transferErr := w.ProcessSharedAvailable(opts)
+	if len(transferOutputs) > 0 {
+		return transferOutputs, transferErr
+	}
+	priceOutputs, priceErr := w.ProcessPricesAvailable(opts)
+	return append(transferOutputs, priceOutputs...), errors.Join(transferErr, priceErr)
 }
 
 func (w *Watcher) processTransferAvailable(opts ProcessOptions) ([]string, error) {
@@ -272,6 +277,9 @@ func (w *Watcher) processFiles(transfers, trasas []string, moveFiles bool) ([]st
 			}
 			processErrors = append(processErrors, parseErr)
 			continue
+		}
+		if transfer.OriginalRows > 0 && transfer.OriginalRows != transfer.LineCount() {
+			w.log.Warnf("Transfer %s: PDF-ul declara %d linii, au fost extrase %d; continui cu liniile extrase", filepath.Base(transferPath), transfer.OriginalRows, transfer.LineCount())
 		}
 
 		result, err := correlator.Correlate(transfer, mergedTrasa)

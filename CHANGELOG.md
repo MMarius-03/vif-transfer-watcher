@@ -1,5 +1,22 @@
 # Changelog
 
+## 1.6.6 - 2026-10-23
+
+- Accepts transfer row-count differences up to 9 with a warning and continues
+  processing; stops when the difference is greater than 9.
+- Accepts 9-digit LOT values found in transfer rows.
+
+## 1.6.5 - 2026-09-22
+
+- Decupleaza raportul `Trasabilitate + pret` de fisierele de transfer.
+- Comanda `process-prices` accepta `--trasabilitate` si `--pret`, plus optional `--transfer` ca indiciu de zi.
+- Fluxul de transfer continua sa foloseasca fisierele `MVTRMUL1` separat.
+- Raportul independent `Trasabilitate + pret` foloseste cea mai recenta zi de
+  sacrificare din `RAPTRAS2`, chiar daca transferul are o data de miscare mai
+  tarzie.
+- Rapoartele de transfer asociaza fiecare LOT strict LOT-la-LOT si nu mai sunt
+  blocate de diferenta dintre data transferului si data sacrificarii.
+
 ## 1.6.4 - 2026-08-11
 
 - Selecteaza continutul raportului Trasabilitate + pret dupa LOT-urile din
@@ -168,3 +185,11 @@
 - Corelare LOT cu numar de abatorizare.
 - Generare PDF atomica si validata.
 - Serviciu Windows, protectie anti-duplicat si recuperare dupa intrerupere.
+## 1.6.5 - selectia zilei pentru Trasabilitate+Pret
+
+- Raportul `Trasabilitate+Pret` foloseste o singura zi: cea mai recenta zi reala
+  din raportul de trasabilitate.
+- Data transferului este folosita ca indiciu numai daca exista in trasabilitate;
+  altfel se revine la ultima zi de sacrificare si se scrie avertizare.
+- Fluxul de transferuri asociaza fiecare LOT strict LOT-la-LOT.
+- Comanda `process-prices` accepta optional `--transfer`.

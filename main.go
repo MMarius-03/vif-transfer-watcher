@@ -25,7 +25,7 @@ type program struct {
 	done   chan struct{}
 }
 
-const version = "1.6.4"
+const version = "1.6.6"
 
 func main() {
 	if len(os.Args) > 1 {
@@ -138,14 +138,14 @@ func runProcess(args []string) error {
 func runProcessPrices(args []string) error {
 	fs := flag.NewFlagSet("process-prices", flag.ExitOnError)
 	configPath := fs.String("config", "", "cale config.json")
-	transferArg := fs.String("transfer", "", "fisier transfer PDF; pentru mai multe, separa cu ;")
+	transferArg := fs.String("transfer", "", "optional: fisiere transfer PDF; pentru mai multe, separa cu ;")
 	trasaArg := fs.String("trasabilitate", "", "fisier trasabilitate PDF")
 	priceArg := fs.String("pret", "", "fisier pret PDF; pentru mai multe, separa cu ;")
 	output := fs.String("output", "", "folder output optional")
 	_ = fs.Parse(args)
 
-	if *transferArg == "" || *trasaArg == "" || *priceArg == "" {
-		return fmt.Errorf("process-prices cere --transfer, --trasabilitate si --pret")
+	if *trasaArg == "" || *priceArg == "" {
+		return fmt.Errorf("process-prices cere --trasabilitate si --pret")
 	}
 	cfg, _, err := config.Load(*configPath)
 	if err != nil {
@@ -155,7 +155,7 @@ func runProcessPrices(args []string) error {
 		cfg.OutputFolder = absOrClean(*output)
 	}
 	log := logger.New(cfg.LogFolder)
-	outs, err := watcher.New(cfg, log).ProcessPriceCatalogFiles(splitPaths(*transferArg), absOrClean(*trasaArg), splitPaths(*priceArg))
+	outs, err := watcher.New(cfg, log).ProcessPriceCatalogFilesWithTransfers(absOrClean(*trasaArg), splitPaths(*priceArg), splitPaths(*transferArg))
 	for _, out := range outs {
 		fmt.Println(out)
 	}
@@ -242,7 +242,7 @@ func usage() {
   vif_watcher.exe run
   vif_watcher.exe once [-no-move] [-ignore-stability]
   vif_watcher.exe process --transfer "transfer.pdf" --trasabilitate "trasa.pdf" --pret "pret.pdf" [--output "rapoarte finale"]
-  vif_watcher.exe process-prices --transfer "transfer.pdf" --trasabilitate "trasa.pdf" --pret "pret.pdf" [--output "rapoarte finale"]
+  vif_watcher.exe process-prices --trasabilitate "trasa.pdf" --pret "pret.pdf" [--transfer "transfer.pdf;transfer2.pdf"] [--output "rapoarte finale"]
   vif_watcher.exe version
   vif_watcher.exe install|start|stop|restart|uninstall`)
 }

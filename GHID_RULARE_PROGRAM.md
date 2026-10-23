@@ -1,7 +1,7 @@
-# Ghid de rulare - VIF Transfer Watcher 1.6.4
+# Ghid de rulare - VIF Transfer Watcher 1.6.5
 
 Acest ghid descrie instalarea, rularea zilnica si verificarea programului
-`VIFTransferWatcher_1.6.4_windows_amd64`.
+`VIFTransferWatcher_1.6.5_windows_amd64`.
 
 ## 1. Rolul programului
 
@@ -14,17 +14,16 @@ Programul citeste rapoarte PDF exportate din VIF si genereaza automat:
 Corelarea se face strict dupa LOT. Numele PDF-ului sursa nu stabileste data sau
 tipul raportului; programul citeste codul si datele din continutul PDF-ului.
 
-Data ambelor rapoarte finale este data finala citita din continutul
-transferului `MVTRMUL1`. Data din raportul de pret nu mai alege ziua rezultatului.
-Raportul Trasabilitate + pret include LOT-urile transferurilor curente chiar
-daca data lor reala de abatorizare este anterioara datei transferului.
+Raportul Trasabilitate + pret este independent si citeste numai `RAPTRAS2` si
+raportul/rapoartele de pret. Raportul Transfer + trasabilitate + pret foloseste
+suplimentar `MVTRMUL1`; cele doua fluxuri nu se conditioneaza reciproc.
 
 ## 2. Folderul programului
 
 Folderul recomandat este:
 
 ```text
-C:\Users\Marius\Desktop\VIFTransferWatcher_1.6.4_windows_amd64
+C:\Users\Marius\Desktop\VIFTransferWatcher_1.6.5_windows_amd64
 ```
 
 Structura folosita:
@@ -73,7 +72,7 @@ pret: de la cea mai veche zi necesara pana la ziua raportului curent.
 Deschideti Windows PowerShell cu `Run as Administrator`, apoi executati:
 
 ```powershell
-cd "C:\Users\Marius\Desktop\VIFTransferWatcher_1.6.4_windows_amd64"
+cd "C:\Users\Marius\Desktop\VIFTransferWatcher_1.6.5_windows_amd64"
 .\vif_watcher.exe version
 .\vif_watcher.exe install
 .\vif_watcher.exe start
@@ -82,7 +81,7 @@ cd "C:\Users\Marius\Desktop\VIFTransferWatcher_1.6.4_windows_amd64"
 Comanda `version` trebuie sa afiseze:
 
 ```text
-1.6.4
+1.6.5
 ```
 
 Verificarea serviciului:
@@ -110,7 +109,7 @@ cd "C:\cale\catre\versiunea-veche"
 Instalati apoi versiunea noua:
 
 ```powershell
-cd "C:\Users\Marius\Desktop\VIFTransferWatcher_1.6.4_windows_amd64"
+cd "C:\Users\Marius\Desktop\VIFTransferWatcher_1.6.5_windows_amd64"
 .\vif_watcher.exe install
 .\vif_watcher.exe start
 ```
@@ -131,10 +130,11 @@ Ordinea copierii nu este critica. Programul asteapta pana cand are sursele
 necesare. Este recomandat sa copiati PDF-urile numai dupa ce exportul VIF s-a
 terminat complet.
 
-Programul genereaza raportul Trasabilitate + pret numai dupa ce exista cel
-putin un transfer, deoarece data transferului stabileste data ambelor iesiri.
-Sursele raman in foldere pana cand sunt generate si ambele transferuri `TR1_2`
-si `TR1_3`.
+Raportul Trasabilitate + pret foloseste trasabilitatea si raportul/rapoartele de
+pret. Ziua raportului este cea mai recenta data reala de sacrificare din
+trasabilitate, indiferent de data miscarii din transfer. Transferurile isi
+folosesc separat data proprie si fac asocierea cu trasabilitatea si pretul
+strict prin LOT.
 
 Daca `TR1_2` si `TR1_3` indica date finale diferite, programul nu genereaza
 nimic si scrie eroarea in log. Nu combinati transferuri din zile diferite in
@@ -192,7 +192,7 @@ de abatorizare poate fi anterioara datei transferului.
 O singura scanare a folderelor:
 
 ```powershell
-cd "C:\Users\Marius\Desktop\VIFTransferWatcher_1.6.4_windows_amd64"
+cd "C:\Users\Marius\Desktop\VIFTransferWatcher_1.6.5_windows_amd64"
 .\vif_watcher.exe once
 ```
 
@@ -218,18 +218,22 @@ Procesarea manuala numai pentru Trasabilitate + pret:
 
 ```powershell
 .\vif_watcher.exe process-prices `
-  --transfer "C:\cale\TR1_2.pdf" `
   --trasabilitate "C:\cale\RAPTRAS2-general.pdf" `
   --pret "C:\cale\VITA3-general.pdf" `
+  --transfer "C:\cale\TR1_2.pdf;C:\cale\TR1_3.pdf" `
   --output "C:\cale\rapoarte finale"
 ```
+
+`--transfer` este optional. Programul foloseste ziua transferului numai daca
+aceasta exista in RAPTRAS2; in caz contrar foloseste automat ultima zi reala
+de sacrificare si scrie un avertisment in log.
 
 ## 9. Loguri si diagnostic
 
 Logurile sunt salvate in:
 
 ```text
-VIFTransferWatcher_1.6.4_windows_amd64\logs
+VIFTransferWatcher_1.6.5_windows_amd64\logs
 ```
 
 Citirea ultimelor mesaje din PowerShell:
@@ -259,7 +263,7 @@ Cauza: PowerShell nu este in folderul programului.
 Rezolvare:
 
 ```powershell
-cd "C:\Users\Marius\Desktop\VIFTransferWatcher_1.6.4_windows_amd64"
+cd "C:\Users\Marius\Desktop\VIFTransferWatcher_1.6.5_windows_amd64"
 .\vif_watcher.exe version
 ```
 
@@ -298,7 +302,7 @@ Verificati:
 ## 11. Oprire si dezinstalare
 
 ```powershell
-cd "C:\Users\Marius\Desktop\VIFTransferWatcher_1.6.4_windows_amd64"
+cd "C:\Users\Marius\Desktop\VIFTransferWatcher_1.6.5_windows_amd64"
 .\vif_watcher.exe stop
 .\vif_watcher.exe uninstall
 ```
@@ -313,4 +317,4 @@ Oprirea serviciului nu sterge rapoartele, sursele arhivate sau configuratia.
 - Nu folositi rapoarte finale care afiseaza `LIPSA TRASA` sau `FARA PRET` fara
   verificare.
 - Pastrati o copie de siguranta a folderului programului inainte de actualizare.
-- Folositi versiunea `1.6.4`; versiunile anterioare sunt depasite.
+- Folositi versiunea `1.6.5`; versiunile anterioare sunt depasite.

@@ -26,31 +26,25 @@ gresit ramane pe loc si este raportat clar in log.
 
 ## Flux automat
 
-1. Programul asteapta un `RAPTRAS2`, cel putin un raport de pret si cel putin
-   un `MVTRMUL1`. Data finala din transfer stabileste data ambelor rapoarte.
-2. Preturile sunt combinate intr-un catalog exact pe LOT, iar fiecare transfer
-   este corelat cu aceeasi trasabilitate si acelasi catalog de pret.
-3. Rapoartele `TR1_2` si `TR1_3` sunt generate separat in `rapoarte finale`.
-4. Sursele sunt mutate in `processed` numai dupa ce raportul de pret si toate
-   tipurile din `required_transfer_types` au fost finalizate.
-5. La orice eroare, sursele raman in foldere pentru corectare sau reincercare.
+1. Raportul `Trasabilitate + pret` asteapta numai un `RAPTRAS2` si unul sau mai
+   multe rapoarte de pret. Nu are nevoie de niciun `MVTRMUL1`.
+2. Rapoartele de transfer asteapta separat `MVTRMUL1`, `RAPTRAS2` si catalogul
+   de pret. Transferurile nu stabilesc daca fluxul independent de pret poate
+   rula.
+3. Preturile sunt combinate intr-un catalog exact pe LOT.
+4. Sursele sunt mutate numai dupa finalizarea fluxului care le-a procesat.
 
 Starea persistenta din `processed\.vif-state` impiedica dublarea rapoartelor,
 verifica iesirile prin SHA-256 si reia automat o arhivare intrerupta.
 
 ## Raport Trasabilitate + pret
 
-Raportul contine un singur tabel continuu, fara impartire dupa zilele din
-trasabilitate. Intra numai LOT-urile transferurilor active care sunt comune
-intre `RAPTRAS2` si catalogul de pret, iar pretul este asociat prin match exact
-`LOT` -> `LOT`. Data abatorizarii unui LOT poate fi anterioara datei
-transferului.
-
-Data tinta este data finala citita din `MVTRMUL1`. Daca sunt prezente ambele
-transferuri, ele trebuie sa indice aceeasi data; altfel intregul set este oprit
-fara iesiri partiale. `Data stocului` din STVACTAA si datele din VITA3 descriu
-catalogul sursa, dar nu mai stabilesc data raportului final. La final se
-calculeaza:
+Raportul contine un singur tabel continuu. Intra LOT-urile din `RAPTRAS2` care
+au pret in catalog, iar pretul este asociat prin match exact `LOT` -> `LOT`.
+Acest flux citeste fisierele de trasabilitate si pret. Daca exista transferuri,
+foloseste tot cea mai recenta data reala de sacrificare din trasabilitate;
+data transferului nu filtreaza acest raport. Astfel raportul contine o singura
+zi, chiar daca RAPTRAS2 acopera mai multe zile. La final se calculeaza:
 
 - greutatea medie = Kg total / numar carcase;
 - pretul mediu ponderat = valoare totala / Kg total.
@@ -103,17 +97,21 @@ Procesare manuala numai pentru Trasabilitate + pret:
 
 ```powershell
 .\vif_watcher.exe process-prices `
-  --transfer "transfer.pdf" `
   --trasabilitate "trasabilitate.pdf" `
   --pret "pret.pdf" `
+  --transfer "transfer.pdf;transfer2.pdf" `
   --output "rapoarte finale"
 ```
+
+Parametrul `--transfer` este optional. Ziua transferului este folosita doar
+daca exista in trasabilitate; altfel se foloseste ultima zi reala de sacrificare
+din RAPTRAS2 si se scrie avertizare in log.
 
 Instalare ca serviciu, din PowerShell deschis ca Administrator si pozitionat in
 folderul aplicatiei:
 
 ```powershell
-cd "C:\cale\catre\VIFTransferWatcher_1.6.4_windows_amd64"
+cd "C:\cale\catre\VIFTransferWatcher_1.6.5_windows_amd64"
 .\vif_watcher.exe install
 .\vif_watcher.exe start
 ```

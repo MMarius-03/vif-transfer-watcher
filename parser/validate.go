@@ -13,8 +13,14 @@ func ValidateTransfer(report model.TransferReport) error {
 	if len(report.Blocks) == 0 || report.LineCount() == 0 {
 		return fmt.Errorf("raport transfer fara linii")
 	}
-	if report.OriginalRows > 0 && report.OriginalRows != report.LineCount() {
-		return fmt.Errorf("transfer incomplet: PDF-ul declara %d linii, dar au fost extrase %d", report.OriginalRows, report.LineCount())
+	if report.OriginalRows > 0 {
+		rowDifference := report.OriginalRows - report.LineCount()
+		if rowDifference < 0 {
+			rowDifference = -rowDifference
+		}
+		if rowDifference > 9 {
+			return fmt.Errorf("transfer incomplet: PDF-ul declara %d linii, dar au fost extrase %d (diferenta %d, limita 9)", report.OriginalRows, report.LineCount(), rowDifference)
+		}
 	}
 	if err := validDateRange(report.DataInceput, report.DataSfarsit); err != nil {
 		return err

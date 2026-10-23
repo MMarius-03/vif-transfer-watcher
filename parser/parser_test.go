@@ -34,7 +34,7 @@ func TestParseTransferSC3(t *testing.T) {
 	}
 }
 
-func TestValidateTransferRejectsPartialExtraction(t *testing.T) {
+func TestValidateTransferAllowsPartialExtractionWhenRowsDeclaredDiffer(t *testing.T) {
 	report := model.TransferReport{
 		DataInceput: "17/07/2026", DataSfarsit: "17/07/2026", OriginalRows: 2,
 		Blocks: []model.TransferBlock{{
@@ -44,8 +44,23 @@ func TestValidateTransferRejectsPartialExtraction(t *testing.T) {
 		}},
 		TotalKg: 10, TotalBuc: 1,
 	}
+	if err := parser.ValidateTransfer(report); err != nil {
+		t.Fatalf("ValidateTransfer rejected parsed rows only because row counts differ: %v", err)
+	}
+}
+
+func TestValidateTransferRejectsRowDifferenceOverNine(t *testing.T) {
+	report := model.TransferReport{
+		DataInceput: "17/07/2026", DataSfarsit: "17/07/2026", OriginalRows: 11,
+		Blocks: []model.TransferBlock{{
+			Lines:    []model.TransferLine{{Articol: "101136", Denumire: "CARCASA", Lot: "16123456", LotSamcom: "2662", KgTransfer: 10, BucTransfer: 1}},
+			TotalKg:  10,
+			TotalBuc: 1,
+		}},
+		TotalKg: 10, TotalBuc: 1,
+	}
 	if err := parser.ValidateTransfer(report); err == nil {
-		t.Fatal("ValidateTransfer accepted fewer rows than declared by the PDF")
+		t.Fatal("ValidateTransfer accepted a row-count difference greater than nine")
 	}
 }
 

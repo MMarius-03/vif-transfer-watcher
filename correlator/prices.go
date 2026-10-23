@@ -40,6 +40,32 @@ func CorrelatePrices(trace model.TrasabilitateReport, price model.PriceReport) (
 	return correlateSelectedPrices(trace, price, targetDay, lines)
 }
 
+// CorrelatePricesForAllLots builds the price report from every LOT present in
+// the traceability report. The traceability rows are the source of truth for
+// the carcasses included in this independent report.
+func CorrelatePricesForAllLots(trace model.TrasabilitateReport, price model.PriceReport) (model.PriceResultReport, error) {
+	if len(trace.Lines) == 0 {
+		return model.PriceResultReport{}, fmt.Errorf("raport trasabilitate fara linii")
+	}
+	if len(price.Lines) == 0 {
+		return model.PriceResultReport{}, fmt.Errorf("raport pret fara linii")
+	}
+	targetDay, err := parseReportDate(price.DataStocului)
+	if err != nil {
+		return model.PriceResultReport{}, fmt.Errorf("Data raportului invalida %q: %w", price.DataStocului, err)
+	}
+	lines := make([]model.TrasabilitateLine, 0, len(trace.Lines))
+	for index, line := range trace.Lines {
+		day, err := validatedTraceDate(line, index)
+		if err != nil {
+			return model.PriceResultReport{}, err
+		}
+		line.DataAbat = day.Format("02/01/2006")
+		lines = append(lines, line)
+	}
+	return correlateSelectedPrices(trace, price, targetDay, lines)
+}
+
 // CorrelatePricesForLots builds the price report from the LOTs present in the
 // active transfers. The report date labels the transfer batch; slaughter dates
 // may legitimately be earlier and remain attached to the traceability rows.

@@ -31,64 +31,10 @@ func (w *Watcher) processPricesAvailable(opts ProcessOptions) ([]string, error) 
 	if err := w.cfg.EnsureDirs(); err != nil {
 		return nil, err
 	}
-	entries, err := os.ReadDir(w.cfg.PriceInputFolder)
-	if err != nil {
-		return nil, err
-	}
-
-	var trasas, prices []string
-	var scanErrors []error
-	now := time.Now()
-	present := make(map[string]bool)
-	for _, entry := range entries {
-		if entry.IsDir() || !strings.EqualFold(filepath.Ext(entry.Name()), ".pdf") {
-			continue
-		}
-		path := filepath.Join(w.cfg.PriceInputFolder, entry.Name())
-		present[path] = true
-		info, err := entry.Info()
-		if err != nil {
-			w.log.Warnf("Nu pot citi info fisier preturi %s: %v", path, err)
-			scanErrors = append(scanErrors, err)
-			continue
-		}
-		if !w.isStable(path, info, now, opts.IgnoreStability) {
-			continue
-		}
-		if err := validatePDFEnvelope(path, int64(w.cfg.MaxPDFSizeMB)*1024*1024); err != nil {
-			wrapped := fmt.Errorf("PDF invalid in flux preturi %s: %w", path, err)
-			w.log.Errorf("%v", wrapped)
-			if opts.MoveFiles {
-				if moveErr := moveUnique(path, w.cfg.ErrorFolder); moveErr != nil {
-					wrapped = errors.Join(wrapped, fmt.Errorf("nu pot muta in errors preturi: %w", moveErr))
-				}
-			}
-			scanErrors = append(scanErrors, wrapped)
-			continue
-		}
-
-		fileType, err := parser.ClassifyPDF(path)
-		if err != nil {
-			wrapped := fmt.Errorf("PDF ilizibil in flux preturi %s: %w", path, err)
-			w.log.Errorf("%v", wrapped)
-			if opts.MoveFiles {
-				if moveErr := moveUnique(path, w.cfg.ErrorFolder); moveErr != nil {
-					wrapped = errors.Join(wrapped, fmt.Errorf("nu pot muta in errors preturi: %w", moveErr))
-				}
-			}
-			scanErrors = append(scanErrors, wrapped)
-			continue
-		}
-		switch fileType {
-		case model.TypeTrasabilitate:
-			trasas = append(trasas, path)
-		case model.TypePret:
-			prices = append(prices, path)
-		default:
-			w.log.Warnf("Fisier ignorat in flux preturi: %s (tip %s)", path, fileType.String())
-		}
-	}
-	w.cleanupObservations(w.cfg.PriceInputFolder, present)
+	trasas, traceErr := w.scanSharedRole(w.cfg.TraceInputFolder, model.TypeTrasabilitate, "trasabilitate", opts)
+	prices, priceErr := w.scanSharedRole(w.cfg.PriceInputFolder, model.TypePret, "pret", opts)
+	transfers, transferErr := w.scanSharedRole(w.cfg.InputFolder, model.TypeTransfer, "transfer", opts)
+	scanErrors := []error{traceErr, priceErr, transferErr}
 
 	if len(trasas) == 0 && len(prices) == 0 {
 		return nil, errors.Join(scanErrors...)
@@ -107,7 +53,11 @@ func (w *Watcher) processPricesAvailable(opts ProcessOptions) ([]string, error) 
 		return nil, errors.Join(append(scanErrors, waitErr)...)
 	}
 
-	output, processErr := w.processPricePair(trasas[0], prices[0], opts.MoveFiles)
+	transferDate, dateErr := w.latestPriceDateFromTransfers(transfers)
+	if dateErr != nil {
+		return nil, errors.Join(append(scanErrors, dateErr)...)
+	}
+	output, processErr := w.processPricePairForDate(trasas[0], prices[0], opts.MoveFiles, transferDate)
 	if output == "" {
 		return nil, errors.Join(append(scanErrors, processErr)...)
 	}
@@ -123,10 +73,172 @@ func (w *Watcher) ProcessPriceFiles(trasaPath, pricePath string, moveFiles bool)
 		return "", fmt.Errorf("alta instanta proceseaza deja folderul %s", w.cfg.PriceInputFolder)
 	}
 	defer lock.release()
-	return w.processPricePair(trasaPath, pricePath, moveFiles)
+	return w.processPricePairForDate(trasaPath, pricePath, moveFiles, "")
+}
+
+// processIndependentPriceSet creates only the Trasabilitate+Pret report. It
+// deliberately reads no transfer file and does not use transfer state.
+func (w *Watcher) processIndependentPriceSet(tracePath string, pricePaths []string) ([]string, error) {
+	return w.processIndependentPriceSetForDate(tracePath, pricePaths, "")
+}
+
+func (w *Watcher) processIndependentPriceSetForDate(tracePath string, pricePaths []string, targetDate string) ([]string, error) {
+	if err := w.cfg.EnsureDirs(); err != nil {
+		return nil, err
+	}
+	if len(pricePaths) == 0 {
+		return nil, fmt.Errorf("lipseste raportul de pret")
+	}
+	trace, err := readStableTrace(tracePath)
+	if err != nil {
+		return nil, fmt.Errorf("trasabilitate: %w", err)
+	}
+	price, err := readStablePrices(pricePaths)
+	if err != nil {
+		return nil, err
+	}
+	selectedDate, fallback, selectErr := selectTracePriceDate(trace, targetDate)
+	if selectErr != nil {
+		return nil, selectErr
+	}
+	if fallback {
+		w.log.Warnf("Data transferului %s nu exista in trasabilitate; folosesc ultima zi de sacrificare %s pentru raportul Trasabilitate + pret", targetDate, selectedDate)
+	}
+	targetDate = selectedDate
+	price.DataStocului = targetDate
+	result, err := correlator.CorrelatePrices(trace, price)
+	if err != nil {
+		return nil, fmt.Errorf("corelare trasabilitate + pret: %w", err)
+	}
+	out, err := reporter.New().GeneratePrice(result, w.cfg.OutputFolder)
+	if err != nil {
+		return nil, err
+	}
+	w.log.Infof("PDF Trasabilitate + pret independent disponibil: %s (%d LOT-uri)", out, len(result.Lines))
+	return []string{out}, nil
+}
+
+func uniformTraceDate(trace model.TrasabilitateReport) (string, bool) {
+	var first string
+	for _, line := range trace.Lines {
+		raw := strings.TrimSpace(line.DataAbat)
+		var parsed time.Time
+		var err error
+		for _, layout := range []string{"02/01/2006", "02/01/06"} {
+			parsed, err = time.Parse(layout, raw)
+			if err == nil {
+				break
+			}
+		}
+		if err != nil {
+			return "", false
+		}
+		date := parsed.Format("02/01/2006")
+		if first == "" {
+			first = date
+		} else if first != date {
+			return "", false
+		}
+	}
+	return first, first != ""
+}
+
+func latestTraceDate(trace model.TrasabilitateReport) (string, error) {
+	var latest time.Time
+	for index, line := range trace.Lines {
+		day, err := parseWatcherDate(line.DataAbat)
+		if err != nil {
+			return "", fmt.Errorf("trasabilitate linia %d are data invalida %q: %w", index+1, line.DataAbat, err)
+		}
+		if latest.IsZero() || day.After(latest) {
+			latest = day
+		}
+	}
+	if latest.IsZero() {
+		return "", fmt.Errorf("trasabilitatea nu contine date")
+	}
+	return latest.Format("02/01/2006"), nil
+}
+
+// selectTracePriceDate keeps the optional transfer-date hint useful without
+// allowing a movement date that is absent from RAPTRAS2 to block the price
+// report. Transfer dates describe stock movement; DataAbat describes slaughter.
+func selectTracePriceDate(trace model.TrasabilitateReport, preferred string) (string, bool, error) {
+	latest, err := latestTraceDate(trace)
+	if err != nil {
+		return "", false, err
+	}
+	preferred = strings.TrimSpace(preferred)
+	if preferred == "" {
+		return latest, false, nil
+	}
+	preferredDay, err := parseWatcherDate(preferred)
+	if err != nil {
+		return "", false, fmt.Errorf("data preferata pentru raportul de pret este invalida %q: %w", preferred, err)
+	}
+	preferred = preferredDay.Format("02/01/2006")
+	for _, line := range trace.Lines {
+		day, err := parseWatcherDate(line.DataAbat)
+		if err != nil {
+			return "", false, err
+		}
+		if day.Format("02/01/2006") == preferred {
+			return preferred, false, nil
+		}
+	}
+	return latest, true, nil
+}
+
+func (w *Watcher) latestPriceDateFromTransfers(paths []string) (string, error) {
+	if len(paths) == 0 {
+		return "", nil
+	}
+	parsed, parseErrs := w.parseSharedTransfers(paths)
+	if err := errors.Join(parseErrs...); err != nil {
+		return "", err
+	}
+	return latestPriceDateFromParsedTransfers(parsed)
+}
+
+func latestPriceDateFromParsedTransfers(transfers []parsedTransfer) (string, error) {
+	if len(transfers) == 0 {
+		return "", nil
+	}
+	var latest time.Time
+	for _, transfer := range transfers {
+		raw := strings.TrimSpace(transfer.report.DataSfarsit)
+		if raw == "" {
+			raw = strings.TrimSpace(transfer.report.DataInceput)
+		}
+		day, err := parseWatcherDate(raw)
+		if err != nil {
+			return "", fmt.Errorf("transfer %s are data invalida %q: %w", filepath.Base(transfer.path), raw, err)
+		}
+		if latest.IsZero() || day.After(latest) {
+			latest = day
+		}
+	}
+	if latest.IsZero() {
+		return "", fmt.Errorf("transferurile nu contin date")
+	}
+	return latest.Format("02/01/2006"), nil
+}
+
+func parseWatcherDate(raw string) (time.Time, error) {
+	raw = strings.TrimSpace(raw)
+	for _, layout := range []string{"02/01/2006", "02/01/06"} {
+		if day, err := time.Parse(layout, raw); err == nil {
+			return day, nil
+		}
+	}
+	return time.Time{}, fmt.Errorf("format asteptat DD/MM/YYYY sau DD/MM/YY")
 }
 
 func (w *Watcher) processPricePair(trasaPath, pricePath string, moveFiles bool) (string, error) {
+	return w.processPricePairForDate(trasaPath, pricePath, moveFiles, "")
+}
+
+func (w *Watcher) processPricePairForDate(trasaPath, pricePath string, moveFiles bool, targetDate string) (string, error) {
 	if err := w.cfg.EnsureDirs(); err != nil {
 		return "", err
 	}
@@ -170,6 +282,15 @@ func (w *Watcher) processPricePair(trasaPath, pricePath string, moveFiles bool) 
 		}
 		return "", parsePriceErr
 	}
+	selectedDate, fallback, selectErr := selectTracePriceDate(trace, targetDate)
+	if selectErr != nil {
+		return "", selectErr
+	}
+	if fallback {
+		w.log.Warnf("Data transferului %s nu exista in trasabilitate; folosesc ultima zi de sacrificare %s pentru raportul Trasabilitate + pret", targetDate, selectedDate)
+	}
+	targetDate = selectedDate
+	price.DataStocului = targetDate
 
 	result, err := correlator.CorrelatePrices(trace, price)
 	if err != nil {

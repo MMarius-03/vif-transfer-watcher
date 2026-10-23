@@ -150,6 +150,28 @@ func TestCorrelatePricesForLotsUsesTransferSelectionAcrossSlaughterDays(t *testi
 	}
 }
 
+func TestCorrelatePricesForAllLotsUsesTraceabilityAcrossSlaughterDays(t *testing.T) {
+	trace := model.TrasabilitateReport{Lines: []model.TrasabilitateLine{
+		{Lot: "16300001", DataAbat: "18/09/2026", KgReala: 100},
+		{Lot: "16300002", DataAbat: "19/09/2026", KgReala: 120},
+	}}
+	price := model.PriceReport{DataStocului: "19/09/2026", Lines: []model.PriceLine{
+		{Lot: "16300001", CostNormalized: 10},
+		{Lot: "16300002", CostNormalized: 11},
+	}}
+
+	result, err := CorrelatePricesForAllLots(trace, price)
+	if err != nil {
+		t.Fatalf("CorrelatePricesForAllLots() error = %v", err)
+	}
+	if got := len(result.Lines); got != 2 {
+		t.Fatalf("expected both traceability LOTs, got %d", got)
+	}
+	if result.Days[0].DataAbat != "19/09/2026" {
+		t.Fatalf("expected report date 19/09/2026, got %q", result.Days[0].DataAbat)
+	}
+}
+
 func TestCorrelatePricesRequiresStockDateInTraceability(t *testing.T) {
 	trace := model.TrasabilitateReport{Lines: []model.TrasabilitateLine{
 		priceTraceLine("16280001", "2671", "28/07/26", 100),
